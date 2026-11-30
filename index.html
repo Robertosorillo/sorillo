@@ -1538,17 +1538,34 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     return '<div class="stack"><header class="top"><p class="eyebrow">Cuaderno de campo</p><h1>Alimentadores</h1></header>' +
       '<dl class="facts-row c2"><div><dt>Con todos colocados</dt><dd>' + n('ok') + ' <small>de ' + E.length + '</small></dd></div><div><dt>Alimentadores que faltan</dt><dd>' + faltan + '</dd></div>' +
       '<div><dt>Colmenares con alguno sin poner</dt><dd>' + n('falta') + '</dd></div><div><dt>Sin alimentadores</dt><dd>' + n('nada') + '</dd></div></dl>' +
-      (st ? '<p class="hint">En el almacén: <b>' + (sinContar(st) ? 'sin contar' : fmtN(st.cantidad) + ' ' + esc(st.unidad || 'ud')) + '</b> alimentadores.</p>' : '') +
+      '<p class="hint">En el almacén: <b>' + (st ? (sinContar(st) ? 'sin contar' : fmtN(st.cantidad) + ' ' + esc(st.unidad || 'ud')) : 'no hay artículo «Alimentadores»') + '</b>.</p>' +
+      '<label class="chk" style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="alim-desc"' + (alimDescuenta() ? ' checked' : '') + '><span>Descontar del almacén al colocar y devolver al quitar</span></label>' +
       (E.length ? '<div class="stack">' + E.sort((a, b) => orden[a.e.k] - orden[b.e.k] || (Number(a.c.numero) || 1e9) - (Number(b.c.numero) || 1e9)).map(fila).join('') + '</div>'
         : '<div class="empty"><p>No hay asentamientos con colmenas.</p></div>') +
       '<p class="hint">Verde: todos los alimentadores colocados. Amarillo: falta alguno. Rojo: ninguno. Escribe cuántos hay colocados o usa los botones.</p></div>';
   }
+  /* Al colocar alimentadores se descuentan del almacén; al quitarlos, vuelven. */
+  const alimStock = () => S.alm.find((x) => secAlm(x) !== 'envasadora' && catK(x) === 'alimentadores');
+  const alimDescuenta = () => { try { return localStorage.getItem('sorillo-alim-desc') !== '0'; } catch (e) { return true; } };
   async function alimPoner(id, n) {
     const c = S.col.find((x) => x.id === id); if (!c) return;
     n = Math.max(0, Math.round(Number(n) || 0));
-    if (n === (Number(c.alimentadores) || 0)) return;
+    const antes = Number(c.alimentadores) || 0, delta = n - antes;
+    if (!delta) return;
+    const st = alimStock();
+    let aviso = '';
+    if (alimDescuenta() && st) {
+      if (sinContar(st)) aviso = 'Los alimentadores del almacén están sin contar: no se han descontado.';
+      else {
+        let q = (Number(st.cantidad) || 0) - delta;
+        if (q < 0) { aviso = 'En el almacén solo había ' + fmtN(st.cantidad) + ' alimentadores: queda a 0.'; q = 0; }
+        st.cantidad = q;
+        await run(() => S.store.update(ALM, st.id, { cantidad: q }));
+      }
+    } else if (alimDescuenta() && !st) aviso = 'No hay «Alimentadores» en el Almacén: no se ha descontado nada.';
     c.alimentadores = n; c.alimFecha = hoy();
     await run(() => S.store.update(COL, id, { alimentadores: n, alimFecha: hoy() }));
+    if (aviso) toast(aviso);
     render();
   }
   function viewMovimientos() {
@@ -3518,6 +3535,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
   document.addEventListener('change', (e) => {
     const t = e.target;
     if (t.classList && t.classList.contains('alim-in')) { alimPoner(t.dataset.id, t.value); return; }
+    if (t.id === 'alim-desc') { try { localStorage.setItem('sorillo-alim-desc', t.checked ? '1' : '0'); } catch (e) { /* sin almacenamiento */ } return; }
     if (t.id === 'f-metodo') { const w = document.getElementById('f-med-wrap'); if (w) w.hidden = t.value !== 'autorizado'; }
     if (t.name === 'tipo' && t.closest('#f-reg')) {
       const c = findCol(val('f-col'));
