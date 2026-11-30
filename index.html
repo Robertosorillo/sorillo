@@ -270,6 +270,15 @@ textarea { min-height: 84px; resize: vertical; }
 .subnav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 4px; background: var(--surface-2); border-radius: var(--r); margin-bottom: 18px; }
 .subnav.s4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .subnav.s4 button { font-size: .74rem; padding: 0 2px; }
+.subnav.s5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.subnav.s5 button { font-size: .68rem; padding: 0 2px; line-height: 1.1; }
+.alim-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; align-items: center; padding: 12px; border-radius: var(--r); background: var(--surface); border: 1px solid var(--line); }
+.alim-row.ok { border-left: 6px solid #2e8b57; } .alim-row.falta { border-left: 6px solid #e0a106; } .alim-row.nada { border-left: 6px solid #c0392b; }
+.alim-row .meter { grid-column: 1 / -1; margin: 0; }
+.alim-row.ok .meter i { background: #2e8b57; } .alim-row.falta .meter i { background: #e0a106; }
+.alim-ctl { grid-column: 1 / -1; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.alim-ctl input { width: 64px; min-height: 40px; text-align: center; padding: 0 4px; }
+.alim-ctl .btn, .alim-ctl .step { min-height: 40px; min-width: 40px; padding: 0 10px; font-size: .85rem; }
 .gprev { max-width: 100%; max-height: 360px; border-radius: var(--r); border: 1px solid var(--line); display: block; }
 .subnav button { min-height: 44px; border: 0; border-radius: 7px; background: none; font-weight: 600; font-size: .85rem; color: var(--ink-2); }
 .subnav button[aria-current="page"] { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
@@ -358,6 +367,16 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     [['Cajas de cartón', 'embalaje', 'ud']]);
   const VIEJOS_ENV = ['Tapas', 'Etiquetas frontales', 'Contraetiquetas', 'Precintos', 'Cubo 5 kg', 'Precinto 1 kg · 2 kg · 5 kg', 'Precinto 500 g', 'Precinto 250 g', 'Precinto 45 g', 'Etiqueta 5 kg', 'Bote polen 250 g', 'Tarro 2 kg', 'Tarro 5 kg'].concat(['220 g', '125 g', '20 g'].map((t) => 'Bote polen ' + t), ['220 g', '125 g', '20 g'].map((t) => 'Tapa bote polen ' + t));
   const BASE_ALM = [['Jarabe', 'alimento', 'kg'], ['Apipasta', 'alimento', 'kg'], ['Azúcar', 'alimento', 'sacos', 'saco 20 kg'], ['Colmenas vacías', 'colmenas', 'ud'], ['Núcleos', 'cajas', 'ud'], ['Láminas', 'laminas', 'cajas', 'cajas'], ['Cazapolen', 'cazapolen', 'ud'], ['Alimentadores', 'alimentadores', 'ud'], ['Aislantes', 'aislantes', 'ud']];
+  /* Tratamientos contra la varroa que usa SORILLO */
+  const TRAT_METODOS = [['sublimado', 'Sublimado (ácido oxálico)'], ['tiras', 'Tiras de oxálico'], ['autorizado', 'Tratamiento autorizado']];
+  function trMetodo(r) {
+    if (r.metodo) return { k: r.metodo, med: String(r.producto || '').replace(/^Tratamiento autorizado:\s*/, '') };
+    const p = String(r.producto || '');
+    if (!p) return { k: 'sublimado', med: '' };
+    if (/sublim/i.test(p)) return { k: 'sublimado', med: '' };
+    if (/tira/i.test(p) && /ox[aá]l/i.test(p)) return { k: 'tiras', med: '' };
+    return { k: 'autorizado', med: p.replace(/^Tratamiento autorizado:\s*/, '') };
+  }
   const UNIDADES = [['kg', 'kilos (kg)'], ['ud', 'unidades'], ['l', 'litros'], ['sacos', 'sacos'], ['cajas', 'cajas']];
   const CAT_GAS = ['Combustible y desplazamientos', 'Mano de obra', 'Alimentación de las abejas', 'Tratamientos y sanidad', 'Material apícola', 'Envases y etiquetas', 'Vehículos', 'Seguros', 'Seguridad Social y cuotas', 'Alquileres y terrenos', 'Obrador y análisis', 'Gestoría y tasas', 'Otros'];
   const CONCEPTOS = [['Gasoil furgoneta', 0], ['Gasoil camión', 0], ['Gasoil todoterreno', 0], ['Peajes', 0], ['Jornal de peón', 1], ['Ayudante en la cosecha', 1], ['Jarabe', 2], ['Azúcar', 2], ['Pasta (candy)', 2], ['Suplemento proteico', 2], ['Ácido oxálico', 3], ['Tiras antivarroa', 3], ['Timol', 3], ['Colmenas nuevas', 4], ['Núcleos', 4], ['Láminas de cera', 4], ['Cazapolen', 4], ['Alimentadores', 4], ['Equipo de protección', 4], ['Tarros de cristal', 5], ['Etiquetas', 5], ['Cajas de cartón', 5], ['Mantenimiento de furgoneta', 6], ['ITV', 6], ['Neumáticos', 6], ['Reparación de vehículo', 6], ['Seguro de colmenas', 7], ['Seguro de vehículo', 7], ['Seguro de responsabilidad civil', 7], ['Seguridad Social (autónomos)', 8], ['Cuota de asociación apícola', 8], ['Alquiler de asentamiento', 9], ['Pago al dueño del terreno', 9], ['Electricidad del obrador', 10], ['Análisis de miel', 10], ['Gestoría', 11], ['Tasas y licencias', 11]];
@@ -892,7 +911,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
   const esGasoil = (x) => /gas[oó]il|di[eé]sel|gas[oó]leo/i.test((x.concepto || '') + ' ' + (x.categoria || ''));
   /* precio del litro: el repostaje de gasoil (con litros anotados en Gastos) más cercano por detrás de la fecha; si no hay, el más próximo después */
   function precioGasoil(f) {
-    const l = S.gas.filter((x) => x.tipo !== 'fijo' && esGasoil(x) && Number(x.litros) > 0 && Number(x.importe) > 0 && x.fecha).sort((a, b) => a.fecha < b.fecha ? -1 : 1);
+    const l = S.gas.filter((x) => x.tipo !== 'fijo' && !x.recorrido && esGasoil(x) && Number(x.litros) > 0 && Number(x.importe) > 0 && x.fecha).sort((a, b) => a.fecha < b.fecha ? -1 : 1);
     if (!l.length) return null;
     let r = null; l.forEach((x) => { if (x.fecha <= f) r = x; });
     r = r || l[0];
@@ -944,17 +963,54 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     return u;
   }
   const hm = (m) => { m = Math.round(m); return m >= 60 ? Math.floor(m / 60) + ' h ' + (m % 60 ? m % 60 + ' min' : '') : m + ' min'; };
-  function combRuta(R) {
-    const f = S.ruta.fecha || hoy(), cons = ((S.cfg.consumos || {})[S.ruta.veh]) || '', pg = precioGasoil(f), pre = pg ? pg.p : S.ruta.pre;
-    let res = '';
-    if (S.ruta.veh) {
-      if (!(Number(cons) > 0)) res = '<p class="hint">Indica el consumo de ' + esc(S.ruta.veh) + ' (l/100 km) para calcular el gasto.</p>';
-      else if (!(Number(pre) > 0)) res = '<p class="hint">No hay ningún repostaje de gasoil con litros en Gastos: anota uno o escribe el precio del litro.</p>';
-      else { const l = R.km * Number(cons) / 100; res = '<dl class="facts-row c2"><div><dt>Gasoil estimado</dt><dd>' + fmtN(Math.round(l * 10) / 10) + ' <small>l</small></dd></div><div><dt>Coste del gasoil</dt><dd>' + (S.oculto ? '••••' : eur(l * pre)) + '</dd></div></dl><p class="hint">' + (pg ? 'Precio ' + fmtN(Math.round(pg.p * 1000) / 1000) + ' €/l, del repostaje del ' + fmtCorta(pg.fecha) + '.' : 'Con el precio del litro que has escrito.') + '</p>'; }
-    }
-    return '<h3>Vehículo y gasoil</h3>' +
-      '<div class="grid2">' + fld('r-veh', 'Vehículo', '<select id="r-veh"><option value="">Sin elegir</option>' + VEHICULOS.map((v) => '<option' + (v === S.ruta.veh ? ' selected' : '') + '>' + v + '</option>').join('') + '</select>') + fld('r-fec', 'Fecha de la ruta', inp('r-fec', 'date', f)) + '</div>' +
-      (S.ruta.veh ? '<div class="grid2">' + fld('r-cons', 'Consumo (l/100 km)', inp('r-cons', 'number', cons, 'min="0" step="0.1" inputmode="decimal"')) + (pg ? '<div></div>' : fld('r-pre', 'Precio gasoil (€/l)', inp('r-pre', 'number', S.ruta.pre == null ? '' : S.ruta.pre, 'min="0" step="0.001" inputmode="decimal"'))) + '</div>' : '') + res;
+  /* ---------- gasto de combustible de un recorrido ----------
+     Con los km (los del ordenador del vehículo o los de la ruta en Google Maps) y, si el vehículo los da, los litros consumidos.
+     Si no hay litros, se calculan con el consumo medio del vehículo. El resultado se añade a Gastos variables. */
+  S.comb = { veh: '', fecha: '', km: '', litros: '', pre: '', enlace: '', kmEst: null };
+  function combDatos() {
+    const C = S.comb, km = Number(String(C.km).replace(',', '.')) || 0, lit = Number(String(C.litros).replace(',', '.')) || 0;
+    const cons = Number(((S.cfg.consumos || {})[C.veh]) || 0), pre = Number(String(C.pre).replace(',', '.')) || 0;
+    const litros = lit > 0 ? lit : km > 0 && cons > 0 ? km * cons / 100 : 0;
+    return { km, litros, real: lit > 0, cons, pre, coste: litros * pre, consReal: lit > 0 && km > 0 ? lit / km * 100 : null };
+  }
+  function combResHtml() {
+    const d = combDatos();
+    if (!(d.km > 0)) return '<p class="hint">Escribe los km del recorrido.</p>';
+    if (!(d.litros > 0)) return '<p class="hint">Escribe los litros consumidos o el consumo medio del vehículo (l/100 km).</p>';
+    if (!(d.pre > 0)) return '<p class="hint">Escribe el precio del combustible (€/l).</p>';
+    return '<dl class="facts-row c2"><div><dt>Litros</dt><dd>' + fmtN(Math.round(d.litros * 100) / 100) + ' <small>l</small></dd></div><div><dt>Coste</dt><dd>' + eur(d.coste) + '</dd></div></dl>' +
+      '<p class="hint">' + (d.real ? 'Litros reales del vehículo · consumo del recorrido ' + fmtN(Math.round(d.consReal * 10) / 10) + ' l/100 km.' : 'Litros calculados con el consumo medio (' + fmtN(d.cons) + ' l/100 km).') + '</p>';
+  }
+  function abrirComb(R) {
+    const ult = S.gas.filter((x) => x.recorrido && x.precioL > 0).sort((a, b) => String(b.fecha || '').localeCompare(String(a.fecha || '')))[0];
+    const pg = precioGasoil(hoy());
+    S.comb = { veh: S.comb.veh || (ult && ult.vehiculo) || '', fecha: hoy(), km: '', litros: '', pre: ult ? String(ult.precioL) : pg ? String(Math.round(pg.p * 1000) / 1000) : '',
+      enlace: R ? rutaUrl(R) : '', kmEst: R && R.km ? Math.round(R.km) : null };
+    openSheet({ type: 'comb' });
+  }
+  function sheetComb() {
+    const C = S.comb, cons = ((S.cfg.consumos || {})[C.veh]) || '';
+    return head('⛽ Gasto de combustible', 'De un recorrido') +
+      '<form data-form="comb" novalidate>' +
+      '<div class="grid2">' + fld('c-veh', 'Vehículo', '<select id="c-veh"><option value="">Elegir…</option>' + VEHICULOS.map((v) => '<option' + (v === C.veh ? ' selected' : '') + '>' + v + '</option>').join('') + '</select>') + fld('c-fec', 'Fecha', inp('c-fec', 'date', C.fecha || hoy())) + '</div>' +
+      fld('c-km', 'Km realizados', inp('c-km', 'number', C.km, 'min="0" step="0.1" inputmode="decimal" placeholder="' + (C.kmEst ? 'unos ' + C.kmEst + ' (estimado)' : 'km') + '"'), 'Los que marca el vehículo al terminar, o los de la ruta en Google Maps.') +
+      (C.enlace ? '<p><a class="btn" target="_blank" rel="noopener" href="' + esc(C.enlace) + '">🗺️ Ver la ruta y sus km en Google Maps</a></p>' : '') +
+      fld('c-lit', 'Litros consumidos (opcional)', inp('c-lit', 'number', C.litros, 'min="0" step="0.01" inputmode="decimal" placeholder="Ej.: los que da la Dacia"'), 'Si el vehículo los da al final del recorrido. Si lo dejas vacío, se calculan con el consumo medio.') +
+      '<div class="grid2">' + fld('c-cons', 'Consumo medio (l/100 km)', inp('c-cons', 'number', cons, 'min="0" step="0.1" inputmode="decimal"' + (C.veh ? '' : ' disabled placeholder="Elige vehículo"'))) +
+      fld('c-pre', 'Precio combustible (€/l)', inp('c-pre', 'number', C.pre, 'min="0" step="0.001" inputmode="decimal"')) + '</div>' +
+      fld('c-url', 'Enlace de la ruta de Google Maps (opcional)', inp('c-url', 'url', C.enlace, 'autocomplete="off" placeholder="Pega aquí el enlace de la ruta"')) +
+      '<div id="comb-res">' + combResHtml() + '</div>' +
+      '<p class="err" id="c-err" hidden></p><button class="btn primary" type="submit">➕ Añadir a gastos variables</button></form>';
+  }
+  async function guardarComb() {
+    const d = combDatos(), C = S.comb;
+    if (!C.veh) return showErr('c-err', 'Elige el vehículo.');
+    if (!(d.km > 0) || !(d.litros > 0) || !(d.pre > 0)) return showErr('c-err', 'Faltan datos: km, litros (o consumo medio) y precio.');
+    const doc = { tipo: 'variable', recorrido: true, vehiculo: C.veh, km: Math.round(d.km * 10) / 10, litros: Math.round(d.litros * 100) / 100, precioL: d.pre,
+      concepto: 'Gasoil recorrido ' + C.veh + ' · ' + fmtN(Math.round(d.km)) + ' km', categoria: 'Combustible y desplazamientos', importe: Math.round(d.coste * 100) / 100, fecha: C.fecha || hoy(), frecuencia: null,
+      notas: (d.real ? 'Litros reales del vehículo' : 'Litros estimados con ' + fmtN(d.cons) + ' l/100 km') + ' · ' + String(d.pre).replace('.', ',') + ' €/l' + (C.enlace ? ' · Ruta: ' + C.enlace : ''), ts: Date.now() };
+    const ok = await run(() => S.store.set(GAS, S.store.newId(), doc), 'Gasto de combustible añadido: ' + eur(doc.importe));
+    if (ok) closeSheet();
   }
   /* ---------- asistente IA para planificar las visitas (Gemini, a través de Firebase AI Logic) ---------- */
   S.ia = { msgs: [], busy: false, draft: '', clima: null };
@@ -1118,7 +1174,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
       const i = ult(c, 'inspeccion'), t = ult(c, 'tratamiento'), ri = !S.soloCampo && rentaInfo(c);
       L.push('- ' + nombreNum(c) + ' [' + (c.zona || '') + ']: ' + (Number(c.colmenas) || 0) + ' colmenas; ' + APROV[c.aprov || 'miel'] + (c.floracion ? '; floración ' + c.floracion : '') + (c.llegada ? '; llegaron ' + c.llegada : '') +
         '; última inspección ' + (i ? i.fecha + ' (' + textoReg(i) + ')' : 'ninguna') + '; último tratamiento ' + (t ? t.fecha + ' (' + textoReg(t) + ')' : 'ninguno') +
-        (ri ? '; renta ' + ri.txt + (c.vence ? ', vence ' + c.vence : '') : '') + (senTxt(c) ? '; sensores BeeGuard: ' + senTxt(c) : '') + (c.notas ? '; notas: ' + c.notas : ''));
+        ('; alimentadores ' + alimEstado(c).a + ' de ' + (Number(c.colmenas) || 0)) + (ri ? '; renta ' + ri.txt + (c.vence ? ', vence ' + c.vence : '') : '') + (senTxt(c) ? '; sensores BeeGuard: ' + senTxt(c) : '') + (c.notas ? '; notas: ' + c.notas : ''));
     });
     const b = balance();
     if (b) L.push('Balance de invernada desde ' + b.inicio + ': entraron ' + b.entraron + ', bajas ' + b.bajas + ' (' + fmtPct(b.pct) + '), viven ' + b.viven + '. Motivos: ' + b.motivos.map((m) => m.k + ' ' + m.n).join(', ') + '.');
@@ -1208,7 +1264,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
       '<label class="chk" style="display:flex;gap:10px;align-items:center;padding:6px 0"><input type="checkbox" id="r-llu"' + (S.ruta.lluvia ? ' checked' : '') + '><span>Ir antes a donde va a llover (si hay datos del tiempo)</span></label>' +
       (R.orden.length ? '<h3>Orden de la visita</h3><div class="list">' + lista + '</div>' +
         '<dl class="facts-row c2"><div><dt>Recorrido estimado</dt><dd>' + fmtN(Math.round(R.km)) + ' <small>km</small></dd></div><div><dt>Tiempo total estimado</dt><dd>' + hm(R.min) + '</dd></div></dl>' +
-        (R.vuelta ? '<p class="hint">Incluye la vuelta (' + fmtN(Math.round(R.vuelta.km)) + ' km).</p>' : '') + combRuta(R) +
+        (R.vuelta ? '<p class="hint">Incluye la vuelta (' + fmtN(Math.round(R.vuelta.km)) + ' km).</p>' : '') + '<div class="actions"><button class="btn primary" data-act="comb-ruta">⛽ Gasto de combustible de esta ruta</button></div>' +
         '<p class="hint">Estimación por distancia en línea recta ×1,35 a 55 km/h, más el tiempo de trabajo. Google Maps te da el tiempo real por carretera.</p>' +
         (largo ? '<p class="hint">Google Maps admite como máximo 10 paradas: quita alguna.</p>' : '<a class="btn primary" style="display:block;text-align:center;text-decoration:none" href="' + esc(url) + '" target="_blank" rel="noopener">Abrir la ruta en Google Maps</a>')
         : '<p class="hint">Marca al menos un colmenar.</p>') + iaSeccion();
@@ -1456,6 +1512,44 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     let u = ''; try { u = await urlArchivo(r.guia); } catch (e) { /* sin vista */ }
     if (!u || !document.getElementById('guia-prev')) { if (z && !u) z.innerHTML = '<p class="hint">No se puede mostrar el documento en este dispositivo.</p>'; return; }
     z.innerHTML = /^image\//.test(r.guia.tipo || '') ? '<a href="' + esc(u) + '" target="_blank" rel="noopener"><img class="gprev" alt="Guía de movimiento" src="' + esc(u) + '"></a><p class="hint">Toca la imagen para verla grande.</p>' : '<a class="btn" style="display:block;text-align:center;text-decoration:none" href="' + esc(u) + '" target="_blank" rel="noopener">Abrir ' + esc(r.guia.nombre || 'documento') + '</a>';
+  }
+  /* ---------- alimentadores colocados en cada colmenar ---------- */
+  function alimEstado(c) {
+    const col = Number(c.colmenas) || 0, a = Math.max(0, Number(c.alimentadores) || 0);
+    if (!col) return { k: 'vacio', a, col, t: 'Sin colmenas' };
+    if (a >= col) return { k: 'ok', a, col, t: a > col ? '✓ Todos colocados (sobran ' + (a - col) + ')' : '✓ Todos colocados' };
+    if (a === 0) return { k: 'nada', a, col, t: 'Sin alimentadores' };
+    return { k: 'falta', a, col, t: 'Faltan ' + (col - a) };
+  }
+  function viewAlimentadores() {
+    const l = S.col.filter((c) => (Number(c.colmenas) || 0) > 0).sort((a, b) => (Number(a.numero) || 1e9) - (Number(b.numero) || 1e9));
+    const E = l.map((c) => ({ c, e: alimEstado(c) }));
+    const n = (k) => E.filter((x) => x.e.k === k).length, faltan = E.reduce((s, x) => s + Math.max(0, x.e.col - x.e.a), 0);
+    const st = S.alm.find((x) => secAlm(x) !== 'envasadora' && catK(x) === 'alimentadores');
+    const orden = { nada: 0, falta: 1, ok: 2 };
+    const fila = (x) => { const c = x.c, e = x.e, pct = e.col ? Math.min(100, Math.round(e.a / e.col * 100)) : 0;
+      return '<div class="alim-row ' + e.k + '"><b>' + esc(nombreNum(c)) + '</b>' + pill({ k: e.k === 'ok' ? 'ok' : e.k === 'falta' ? 'warn' : 'late', t: e.t }) +
+        '<span class="meter"><i style="width:' + pct + '%"></i></span>' +
+        '<span class="muted" style="grid-column:1/-1">' + e.a + ' de ' + e.col + ' colmenas con alimentador' + (c.alimFecha ? ' · actualizado ' + fmtCorta(c.alimFecha) : '') + '</span>' +
+        '<div class="alim-ctl"><button class="step" data-act="alim-step" data-id="' + esc(c.id) + '" data-d="-1" aria-label="Quitar uno">−1</button>' +
+        '<input class="alim-in" type="number" min="0" inputmode="numeric" data-id="' + esc(c.id) + '" value="' + e.a + '" aria-label="Alimentadores colocados en ' + esc(c.nombre) + '">' +
+        '<button class="step" data-act="alim-step" data-id="' + esc(c.id) + '" data-d="1" aria-label="Añadir uno">+1</button>' +
+        '<button class="btn" data-act="alim-todos" data-id="' + esc(c.id) + '">Todos</button><button class="btn" data-act="alim-cero" data-id="' + esc(c.id) + '">Ninguno</button></div></div>'; };
+    return '<div class="stack"><header class="top"><p class="eyebrow">Cuaderno de campo</p><h1>Alimentadores</h1></header>' +
+      '<dl class="facts-row c2"><div><dt>Con todos colocados</dt><dd>' + n('ok') + ' <small>de ' + E.length + '</small></dd></div><div><dt>Alimentadores que faltan</dt><dd>' + faltan + '</dd></div>' +
+      '<div><dt>Colmenares con alguno sin poner</dt><dd>' + n('falta') + '</dd></div><div><dt>Sin alimentadores</dt><dd>' + n('nada') + '</dd></div></dl>' +
+      (st ? '<p class="hint">En el almacén: <b>' + (sinContar(st) ? 'sin contar' : fmtN(st.cantidad) + ' ' + esc(st.unidad || 'ud')) + '</b> alimentadores.</p>' : '') +
+      (E.length ? '<div class="stack">' + E.sort((a, b) => orden[a.e.k] - orden[b.e.k] || (Number(a.c.numero) || 1e9) - (Number(b.c.numero) || 1e9)).map(fila).join('') + '</div>'
+        : '<div class="empty"><p>No hay asentamientos con colmenas.</p></div>') +
+      '<p class="hint">Verde: todos los alimentadores colocados. Amarillo: falta alguno. Rojo: ninguno. Escribe cuántos hay colocados o usa los botones.</p></div>';
+  }
+  async function alimPoner(id, n) {
+    const c = S.col.find((x) => x.id === id); if (!c) return;
+    n = Math.max(0, Math.round(Number(n) || 0));
+    if (n === (Number(c.alimentadores) || 0)) return;
+    c.alimentadores = n; c.alimFecha = hoy();
+    await run(() => S.store.update(COL, id, { alimentadores: n, alimFecha: hoy() }));
+    render();
   }
   function viewMovimientos() {
     const l = movs();
@@ -1718,7 +1812,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
   function viewGastos() {
     if (!S.loaded.gas) return '<p class="muted">Abriendo las cuentas…</p>';
     const cab = '<header class="top"><p class="eyebrow">' + S.gas.length + ' ' + plural(S.gas.length, 'gasto registrado', 'gastos registrados') + '</p><h1>Finanzas</h1></header>' + finTabs();
-    const botones = '<div class="actions"><button class="btn primary" data-act="new-gas" data-tipo="variable">Gasto variable</button><button class="btn" data-act="new-gas" data-tipo="fijo">Gasto fijo</button></div>';
+    const botones = '<div class="actions"><button class="btn primary" data-act="new-gas" data-tipo="variable">Gasto variable</button><button class="btn" data-act="new-gas" data-tipo="fijo">Gasto fijo</button><button class="btn" data-act="comb-new">⛽ Combustible de un recorrido</button></div>';
     if (!S.gas.length && !S.col.some((c) => rentaInfo(c))) return '<div class="stack">' + cab + '<div class="empty"><p>Aquí se organizan todos los gastos de la actividad. Los fijos son los que se repiten (seguros, cuotas, alquileres) y los variables los que van surgiendo (gasoil, alimento, material, jornales). Añade el primero para ver los totales.</p>' + botones + '</div></div>';
     const P = finCalc();
     const maxC = P.cats.length ? P.cats[0].n : 1;
@@ -1843,7 +1937,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
   }
   async function guardarEqCampo(lista) { return run(() => S.store.set(CFG, 'equipo', { soloCampo: lista, ts: Date.now() }), 'Usuarios actualizados'); }
   function subnav() {
-    return '<div class="subnav s4" role="group" aria-label="Cuaderno de campo">' + [['resumen', 'Resumen'], ['asentamientos', 'Asentamientos'], ['diario', 'Diario'], ['movimientos', 'Movimientos']].map((v) => '<button data-act="nav" data-view="' + v[0] + '"' + (S.view === v[0] ? ' aria-current="page"' : '') + '>' + v[1] + '</button>').join('') + '</div>';
+    return '<div class="subnav s5" role="group" aria-label="Cuaderno de campo">' + [['resumen', 'Resumen'], ['asentamientos', 'Asentamientos'], ['diario', 'Diario'], ['movimientos', 'Movimientos'], ['alimentadores', 'Alimen&shy;tadores']].map((v) => '<button data-act="nav" data-view="' + v[0] + '"' + (S.view === v[0] ? ' aria-current="page"' : '') + '>' + v[1] + '</button>').join('') + '</div>';
   }
   const modoBar = () => S.soloCampo ? '' : '<div class="modo" role="group" aria-label="Parte de SORILLO"><button data-act="modo" data-v="campo"' + (S.modo !== 'env' ? ' aria-current="page"' : '') + '>🐝 Cuaderno de campo</button><button data-act="modo" data-v="env"' + (S.modo === 'env' ? ' aria-current="page"' : '') + '>🫙 Envasadora</button></div>';
   function pintarNav() {
@@ -1865,7 +1959,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     const env = S.modo === 'env', sec = env ? 'env' : secOf(S.view);
     pintarNav();
     if (env) { appEl.innerHTML = modoBar() + viewEnvasadora(); const ab0 = document.querySelector('.add'); if (ab0) ab0.hidden = true; const fb0 = document.querySelector('.iafab'); if (fb0) fb0.hidden = !iaListo(); return; }
-    appEl.innerHTML = modoBar() + (sec === 'asent' ? viewAsent() : sec === 'almacen' ? viewAlmacen() : sec === 'finanzas' ? viewFinanzas() : subnav() + (S.view === 'asentamientos' ? viewAsentamientos() : S.view === 'diario' ? viewDiario() : S.view === 'movimientos' ? viewMovimientos() : viewResumen()));
+    appEl.innerHTML = modoBar() + (sec === 'asent' ? viewAsent() : sec === 'almacen' ? viewAlmacen() : sec === 'finanzas' ? viewFinanzas() : subnav() + (S.view === 'asentamientos' ? viewAsentamientos() : S.view === 'diario' ? viewDiario() : S.view === 'movimientos' ? viewMovimientos() : S.view === 'alimentadores' ? viewAlimentadores() : viewResumen()));
     document.querySelectorAll('.tab').forEach((t) => { if (t.dataset.sec === sec) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current'); });
     const ab = document.querySelector('.add'); if (ab) ab.hidden = sec !== 'cuaderno';
     const fab = document.querySelector('.iafab'); if (fab) fab.hidden = !iaListo();
@@ -1901,6 +1995,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     else if (s.type === 'pin') body = sheetPin(s);
     else if (s.type === 'eqcampo') body = sheetEqCampo();
     else if (s.type === 'iag') body = sheetIag();
+    else if (s.type === 'comb') body = sheetComb();
     else if (s.type === 'prd') body = sheetPrd(s);
     else if (s.type === 'inicio') body = sheetInicio();
     else if (s.type === 'pago') body = sheetPago(s);
@@ -1958,8 +2053,12 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     if (tipo === 'inspeccion') return '<div class="grid2">' + fld('f-muestra', 'Colmenas revisadas', inp('f-muestra', 'number', r.muestra, NUM)) + fld('f-huerfanas', 'Huérfanas (sin reina)', inp('f-huerfanas', 'number', r.huerfanas == null ? 0 : r.huerfanas, NUM)) + '</div>' +
       '<div class="grid2">' + fld('f-cria', 'Cría', '<select id="f-cria">' + opts(CRIA, r.cria || 'Buena') + '</select>') + fld('f-reservas', 'Reservas', '<select id="f-reservas">' + opts(RESERVAS, r.reservas || 'Justas') + '</select>') + '</div>' +
       fld('f-varroa', 'Varroa (% de abejas con ácaro)', inp('f-varroa', 'number', r.varroa, 'min="0" max="100" step="0.1" inputmode="decimal"'), 'Opcional');
-    if (tipo === 'tratamiento') return fld('f-producto', 'Producto', inp('f-producto', 'text', r.producto, 'autocomplete="off"')) +
+    if (tipo === 'tratamiento') {
+      const m = trMetodo(r);
+      return fld('f-metodo', 'Tratamiento', '<select id="f-metodo">' + TRAT_METODOS.map((t) => '<option value="' + t[0] + '"' + (t[0] === m.k ? ' selected' : '') + '>' + t[1] + '</option>').join('') + '</select>') +
+        '<div id="f-med-wrap"' + (m.k === 'autorizado' ? '' : ' hidden') + '>' + fld('f-producto', 'Medicamento autorizado', inp('f-producto', 'text', m.med, 'autocomplete="off" placeholder="Nombre del medicamento"'), 'Sigue la etiqueta y anota la retirada.') + '</div>' +
       '<div class="grid2">' + fld('f-tratadas', 'Colmenas tratadas', inp('f-tratadas', 'number', r.tratadas, NUM)) + fld('f-retirada', 'Retirada', inp('f-retirada', 'date', r.retirada), 'Opcional') + '</div>';
+    }
     if (tipo === 'traslado') {
       const viejo = r.destino != null;
       const lista = S.col.slice().sort((a, b) => (sinNumero(a) ? 1e9 : Number(a.numero)) - (sinNumero(b) ? 1e9 : Number(b.numero)) || String(a.nombre).localeCompare(String(b.nombre), 'es'));
@@ -2046,8 +2145,9 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
       if (v != null && (v < 0 || v > 100)) return showErr('f-err', 'La varroa se indica como porcentaje entre 0 y 100.');
       extra = { muestra: num('f-muestra'), huerfanas: num('f-huerfanas') || 0, cria: val('f-cria'), reservas: val('f-reservas'), varroa: v };
     } else if (tipo === 'tratamiento') {
-      if (!val('f-producto')) return showErr('f-err', 'Indica el producto aplicado.');
-      extra = { producto: val('f-producto'), tratadas: num('f-tratadas'), retirada: val('f-retirada') };
+      const met = val('f-metodo') || 'autorizado', mt = TRAT_METODOS.find((t) => t[0] === met);
+      if (met === 'autorizado' && !val('f-producto')) return showErr('f-err', 'Indica el nombre del medicamento autorizado.');
+      extra = { metodo: met, producto: met === 'autorizado' ? 'Tratamiento autorizado: ' + val('f-producto') : mt[1], tratadas: num('f-tratadas'), retirada: val('f-retirada') };
     } else if (tipo === 'traslado') {
       if (old) {
         if (!val('f-destino')) return showErr('f-err', 'Indica el destino.');
@@ -3297,6 +3397,11 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     else if (a === 'exportar') exportarDatos();
     else if (a === 'eq-campo') openSheet({ type: 'eqcampo' });
     else if (a === 'iag-open') openSheet({ type: 'iag' });
+    else if (a === 'comb-new') abrirComb(null);
+    else if (a === 'alim-step') { const c = S.col.find((x) => x.id === d.id); if (c) alimPoner(c.id, (Number(c.alimentadores) || 0) + Number(d.d)); }
+    else if (a === 'alim-todos') { const c = S.col.find((x) => x.id === d.id); if (c) alimPoner(c.id, Number(c.colmenas) || 0); }
+    else if (a === 'alim-cero') alimPoner(d.id, 0);
+    else if (a === 'comb-ruta') abrirComb(rutaCalc());
     else if (a === 'iag-ej') iagEnviar((S.soloCampo ? IAG_EJEMPLOS_CAMPO : IAG_EJEMPLOS)[Number(d.i)]);
     else if (a === 'iag-new') { S.iag.msgs = []; S.iag.draft = ''; drawSheet(false); }
     else if (a === 'eq-quitar') { const l = (S.eqCampo || []).filter((x) => x !== d.v); guardarEqCampo(l).then(() => { S.eqCampo = l; drawSheet(false); }); }
@@ -3404,7 +3509,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
   document.addEventListener('submit', (e) => {
     e.preventDefault();
     const f = e.target, k = f.dataset.form;
-    if (k === 'reg') guardarReg(f); else if (k === 'col') guardarCol(f); else if (k === 'pin') guardarPin(f); else if (k === 'prd') guardarPrd(f); else if (k === 'total') guardarTotal(); else if (k === 'inicio') guardarInicio(); else if (k === 'alm') guardarAlm(f); else if (k === 'gas') guardarGas(f); else if (k === 'prod') guardarProd(f); else if (k === 'ing') guardarIng(f); else if (k === 'sub') guardarSub(f); else if (k === 'temp') guardarTemp(f); else if (k === 'valmiel') guardarValMiel(f); else if (k === 'pat') guardarPat(f); else if (k === 'tar') guardarTar(f); else if (k === 'lote') guardarLote(); else if (k === 'fmt') guardarFmt(f); else if (k === 'ped') guardarPed(f); else if (k === 'sen-nuevos') guardarSenNuevos(); else if (k === 'sen') guardarSen(f); else if (k === 'ia') iaEnviar(val('ia-in')); else if (k === 'iag') iagEnviar(val('iag-in')); else if (k === 'valcol') guardarValCol(); else if (k === 'eqcampo') {
+    if (k === 'reg') guardarReg(f); else if (k === 'col') guardarCol(f); else if (k === 'pin') guardarPin(f); else if (k === 'prd') guardarPrd(f); else if (k === 'total') guardarTotal(); else if (k === 'inicio') guardarInicio(); else if (k === 'alm') guardarAlm(f); else if (k === 'gas') guardarGas(f); else if (k === 'prod') guardarProd(f); else if (k === 'ing') guardarIng(f); else if (k === 'sub') guardarSub(f); else if (k === 'temp') guardarTemp(f); else if (k === 'valmiel') guardarValMiel(f); else if (k === 'pat') guardarPat(f); else if (k === 'tar') guardarTar(f); else if (k === 'lote') guardarLote(); else if (k === 'fmt') guardarFmt(f); else if (k === 'ped') guardarPed(f); else if (k === 'sen-nuevos') guardarSenNuevos(); else if (k === 'sen') guardarSen(f); else if (k === 'ia') iaEnviar(val('ia-in')); else if (k === 'iag') iagEnviar(val('iag-in')); else if (k === 'comb') guardarComb(); else if (k === 'valcol') guardarValCol(); else if (k === 'eqcampo') {
       const m = String(val('eq-mail') || '').trim().toLowerCase();
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(m)) showErr('eq-err', 'Escribe un correo válido.');
       else { const l = Array.from(new Set((S.eqCampo || []).concat([m]))); guardarEqCampo(l).then(() => { S.eqCampo = l; drawSheet(false); }); }
@@ -3412,6 +3517,8 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
   });
   document.addEventListener('change', (e) => {
     const t = e.target;
+    if (t.classList && t.classList.contains('alim-in')) { alimPoner(t.dataset.id, t.value); return; }
+    if (t.id === 'f-metodo') { const w = document.getElementById('f-med-wrap'); if (w) w.hidden = t.value !== 'autorizado'; }
     if (t.name === 'tipo' && t.closest('#f-reg')) {
       const c = findCol(val('f-col'));
       document.getElementById('dyn').innerHTML = dyn(t.value, t.value === 'traslado' ? { origen: c ? c.nombre : '', ncol: c ? c.colmenas : '' } : {});
@@ -3428,6 +3535,10 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     } else if (t.id === 'r-min') { S.ruta.min = Math.max(0, Number(t.value) || 0); drawSheet(false);
     } else if (t.id === 'r-llu') { S.ruta.lluvia = t.checked; drawSheet(false);
     } else if (t.id === 'r-vue') { S.ruta.vuelta = t.checked; drawSheet(false);
+    } else if (t.id === 'c-veh') { S.comb.veh = t.value; drawSheet(false);
+    } else if (t.id === 'c-cons') {
+      const c = Object.assign({}, S.cfg.consumos || {}); c[S.comb.veh] = num('c-cons') || 0;
+      run(() => S.store.set(CFG, 'main', cfgDoc({ consumos: c })), 'Consumo medio guardado').then(() => { const r = document.getElementById('comb-res'); if (r) r.innerHTML = combResHtml(); });
     } else if (t.id === 'r-veh') { S.ruta.veh = t.value; drawSheet(false);
     } else if (t.id === 'r-fec') { S.ruta.fecha = t.value; drawSheet(false);
     } else if (t.id === 'r-pre') { S.ruta.pre = num('r-pre'); drawSheet(false);
@@ -3497,6 +3608,10 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     const t = e.target;
     if (t && t.id === 'ia-in') S.ia.draft = t.value;
     if (t && t.id === 'iag-in') S.iag.draft = t.value;
+    if (t && /^c-(km|lit|pre|fec|url|cons)$/.test(t.id)) { const m = { 'c-km': 'km', 'c-lit': 'litros', 'c-pre': 'pre', 'c-fec': 'fecha', 'c-url': 'enlace' }[t.id];
+      if (m) S.comb[m] = t.value;
+      if (t.id === 'c-cons') { S.cfg.consumos = Object.assign({}, S.cfg.consumos || {}); S.cfg.consumos[S.comb.veh] = Number(t.value) || 0; }
+      const r = document.getElementById('comb-res'); if (r) r.innerHTML = combResHtml(); }
     if (t && (t.id === 'l-n' || t.id === 'l-var')) loteResumen();
     if (t && t.id === 'l-lote') t.dataset.tocado = '1';
     if (t && t.closest && t.closest('#p-lineas')) { const f0 = t.closest('form'); if (f0) delete f0.dataset.forzar; pedTotalVivo(); }
