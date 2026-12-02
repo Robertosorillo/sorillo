@@ -1225,7 +1225,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     return head('🤖 Asistente SORILLO', 'Pregúntame lo que quieras') +
       (iaListo() ? '<div class="ialog" id="iag-log">' + iagLogHtml() + '</div>' +
         '<form data-form="iag" class="iaf" novalidate><textarea id="iag-in" rows="3" placeholder="Escribe tu pregunta…">' + esc(S.iag.draft) + '</textarea>' +
-        '<div class="actions"><button class="btn primary" type="submit" id="iag-btn"' + (S.iag.busy ? ' disabled' : '') + '>Enviar</button>' + (S.iag.msgs.length ? '<button class="btn" type="button" data-act="iag-new">Nueva conversación</button>' : '') + '</div></form>' +
+        '<div class="actions"><button class="btn" type="button" data-act="dict-open">🎙️ Anotar lo que he hecho</button><button class="btn primary" type="submit" id="iag-btn"' + (S.iag.busy ? ' disabled' : '') + '>Enviar</button>' + (S.iag.msgs.length ? '<button class="btn" type="button" data-act="iag-new">Nueva conversación</button>' : '') + '</div></form>' +
         '<p class="hint">Responde una IA (' + (window.SORILLO_CLAUDE_URL ? 'Claude, de Anthropic' : 'Gemini, de Google') + ') con los datos de la app. Puede equivocarse: comprueba lo importante.</p>'
         : '<p class="hint">El asistente todavía no está activado en esta instalación.</p>');
   }
@@ -1246,6 +1246,121 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
       S.iag.msgs.push({ role: 'model', text: r || 'No he recibido respuesta. Prueba otra vez.' });
     } catch (e) { S.iag.msgs.push({ role: 'model', text: iaError(e) }); }
     S.iag.busy = false; iagPintar();
+  }
+  /* ---------- anotar el día con IA: se cuenta lo hecho y la IA prepara los registros, que se revisan antes de guardar ---------- */
+  S.dict = { texto: '', acciones: [], dudas: [], busy: false, err: '' };
+  const DICT_TIPOS = Object.assign({}, TIPOS, { alimentadores: 'Alimentadores' });
+  function dictSistema() {
+    return 'Eres el ayudante del cuaderno de campo de SORILLO (apicultura). El apicultor cuenta en lenguaje natural lo que ha hecho y tú lo conviertes en registros. ' +
+      'Responde SOLO con un objeto JSON válido, sin texto antes ni después, con esta forma:\n' +
+      '{"acciones":[{"tipo":"inspeccion|tratamiento|traslado|cosecha|baja|enjambre|alimentadores","asentamientoId":"id exacto de la lista","destinoId":"solo en traslado: id exacto del destino","fecha":"AAAA-MM-DD",' +
+      '"muestra":número de colmenas revisadas,"huerfanas":número,"cria":"' + CRIA.join('|') + '","reservas":"' + RESERVAS.join('|') + '","varroa":porcentaje,' +
+      '"metodo":"en tratamiento: sublimado|tiras|autorizado; en enjambre: ' + METODOS.join('|') + '","medicamento":"nombre si es tratamiento autorizado","tratadas":número,"retirada":"AAAA-MM-DD",' +
+      '"n":número (colmenas en baja o traslado, enjambres, o alimentadores colocados EN TOTAL en el colmenar),"causa":"' + CAUSAS.join('|') + '","kg":número,"prod":"miel|polen","producto":"variedad","notas":"lo que no encaje en los campos"}],' +
+      '"dudas":["preguntas cortas sobre lo que no esté claro"]}\n' +
+      'Reglas: usa SOLO ids de la lista de asentamientos (busca por número o por nombre aproximado, sin importar mayúsculas ni tildes). Si un asentamiento no está claro o hay varios parecidos, no lo inventes: deja asentamientoId vacío y añade una duda. ' +
+      'Fecha: la de hoy salvo que diga «ayer», un día de la semana o una fecha. «Todas bien» en una revisión = cría Buena, reservas Justas o Abundantes si lo dice, huerfanas 0. ' +
+      'Si revisa un colmenar sin decir cuántas colmenas, muestra = número de colmenas del asentamiento. «Sublimar»/«sublimado» = tratamiento sublimado; «tiras» de oxálico = tiras; otro medicamento = autorizado con su nombre. ' +
+      '«Cambiar», «mover» o «llevar» colmenas de un sitio a otro = traslado (asentamientoId = origen, destinoId = destino). «Alimentar» o «poner alimentadores» = tipo alimentadores con n = total colocados (si dice «a todas», n = colmenas del asentamiento). ' +
+      'Omite los campos que no sepas. No añadas acciones que no se hayan dicho.';
+  }
+  function dictContexto() {
+    return 'HOY: ' + hoy() + ' (' + new Date().toLocaleDateString('es-ES', { weekday: 'long' }) + ').\nASENTAMIENTOS (id | nº | nombre | colmenas | alimentadores colocados):\n' +
+      S.col.slice().sort((a, b) => (Number(a.numero) || 1e9) - (Number(b.numero) || 1e9)).map((c) => c.id + ' | ' + (sinNumero(c) ? '-' : c.numero) + ' | ' + c.nombre + ' | ' + (Number(c.colmenas) || 0) + ' | ' + (Number(c.alimentadores) || 0)).join('\n');
+  }
+  async function dictPreparar() {
+    const ta = document.getElementById('dict-in'); if (ta) S.dict.texto = ta.value;
+    const txt = String(S.dict.texto || '').trim(); if (!txt || S.dict.busy) return;
+    if (navigator.onLine === false) { toast('Sin conexión: la IA necesita internet'); return; }
+    S.dict.busy = true; S.dict.err = ''; drawSheet(false);
+    try {
+      const r = await iaMotor([{ role: 'user', parts: [{ text: dictContexto() + '\n\nLO QUE HE HECHO:\n' + txt }] }], dictSistema());
+      const m = String(r || '').match(/\{[\s\S]*\}/);
+      const j = m ? JSON.parse(m[0]) : null;
+      if (!j || !Array.isArray(j.acciones)) throw new Error('respuesta sin formato');
+      S.dict.acciones = j.acciones.filter((a) => a && DICT_TIPOS[a.tipo]).map((a) => Object.assign({ incluir: true, fecha: hoy() }, a));
+      S.dict.dudas = Array.isArray(j.dudas) ? j.dudas.filter(Boolean).map(String) : [];
+      if (!S.dict.acciones.length) S.dict.err = 'No he encontrado nada que anotar. Prueba a contarlo con más detalle (qué hiciste y en qué colmenar).';
+    } catch (e) { S.dict.err = /formato|JSON/i.test(String(e && e.message)) ? 'No he entendido bien la respuesta de la IA. Prueba otra vez.' : iaError(e); }
+    S.dict.busy = false; drawSheet(false);
+  }
+  function dictCard(a, i) {
+    const id = (k) => 'd' + i + '-' + k;
+    const sel = (k, lista, v) => '<select id="' + id(k) + '">' + lista.map((o) => { const val = Array.isArray(o) ? o[0] : o, t = Array.isArray(o) ? o[1] : o; return '<option value="' + esc(val) + '"' + (String(v) === String(val) ? ' selected' : '') + '>' + esc(t) + '</option>'; }).join('') + '</select>';
+    const nm = (k, v, extra) => '<input id="' + id(k) + '" type="number" inputmode="decimal" min="0" value="' + (v == null ? '' : esc(v)) + '"' + (extra || '') + '>';
+    const cols = S.col.slice().sort((x, y) => (Number(x.numero) || 1e9) - (Number(y.numero) || 1e9)).map((c) => [c.id, nombreNum(c) + ' (' + (Number(c.colmenas) || 0) + ')']);
+    const colSel = (k, v) => sel(k, [['', '— elegir —']].concat(cols), v || '');
+    const c = findCol(a.asentamientoId);
+    let f = '';
+    if (a.tipo === 'inspeccion') f = '<div class="grid2">' + fld(id('muestra'), 'Colmenas revisadas', nm('muestra', a.muestra != null ? a.muestra : c ? c.colmenas : '')) + fld(id('huerfanas'), 'Huérfanas', nm('huerfanas', a.huerfanas || 0)) + '</div><div class="grid2">' + fld(id('cria'), 'Cría', sel('cria', CRIA, a.cria || 'Buena')) + fld(id('reservas'), 'Reservas', sel('reservas', RESERVAS, a.reservas || 'Justas')) + '</div>' + fld(id('varroa'), 'Varroa (%)', nm('varroa', a.varroa));
+    else if (a.tipo === 'tratamiento') f = fld(id('metodo'), 'Tratamiento', sel('metodo', TRAT_METODOS, a.metodo || 'sublimado')) + fld(id('medicamento'), 'Medicamento (si es autorizado)', '<input id="' + id('medicamento') + '" type="text" value="' + esc(a.medicamento || '') + '">') + '<div class="grid2">' + fld(id('tratadas'), 'Colmenas tratadas', nm('tratadas', a.tratadas != null ? a.tratadas : c ? c.colmenas : '')) + fld(id('retirada'), 'Retirada', '<input id="' + id('retirada') + '" type="date" value="' + esc(a.retirada || '') + '">') + '</div>';
+    else if (a.tipo === 'traslado') f = fld(id('destino'), 'Destino', colSel('destino', a.destinoId)) + fld(id('n'), 'Colmenas trasladadas', nm('n', a.n));
+    else if (a.tipo === 'cosecha') f = '<div class="grid2">' + fld(id('kg'), 'Kilos', nm('kg', a.kg)) + fld(id('prod'), 'Producto', sel('prod', [['miel', 'Miel'], ['polen', 'Polen']], a.prod || 'miel')) + '</div>' + fld(id('producto'), 'Variedad', '<input id="' + id('producto') + '" type="text" value="' + esc(a.producto || '') + '">');
+    else if (a.tipo === 'baja') f = '<div class="grid2">' + fld(id('n'), 'Colmenas perdidas', nm('n', a.n)) + fld(id('causa'), 'Causa', sel('causa', CAUSAS, a.causa || CAUSAS[CAUSAS.length - 1])) + '</div>';
+    else if (a.tipo === 'enjambre') f = '<div class="grid2">' + fld(id('n'), 'Enjambres', nm('n', a.n)) + fld(id('metodo'), 'Origen', sel('metodo', METODOS, a.metodo || METODOS[0])) + '</div>';
+    else if (a.tipo === 'alimentadores') f = fld(id('n'), 'Alimentadores colocados en total' + (c ? ' (de ' + (Number(c.colmenas) || 0) + ' colmenas)' : ''), nm('n', a.n));
+    return '<div class="alim-row' + (a.asentamientoId && c ? ' ok' : ' falta') + '" style="display:block"><label class="chk" style="display:flex;gap:10px;align-items:center;margin-bottom:8px"><input type="checkbox" id="' + id('inc') + '"' + (a.incluir ? ' checked' : '') + '><b>' + esc(DICT_TIPOS[a.tipo]) + '</b></label>' +
+      '<div class="grid2">' + fld(id('col'), a.tipo === 'traslado' ? 'Sale de' : 'Asentamiento', colSel('col', a.asentamientoId)) + fld(id('fecha'), 'Fecha', '<input id="' + id('fecha') + '" type="date" value="' + esc(a.fecha || hoy()) + '">') + '</div>' + f +
+      fld(id('notas'), 'Notas', '<input id="' + id('notas') + '" type="text" value="' + esc(a.notas || '') + '">') + '</div>';
+  }
+  function sheetDict() {
+    const D = S.dict, n = D.acciones.length;
+    return head('🎙️ Anotar el día con IA', 'Cuéntalo y revisa antes de guardar') +
+      '<p class="hint">Escribe o dicta (con el micrófono del teclado) lo que has hecho. Por ejemplo: «En Tierra Vieja he revisado las colmenas, todas bien, y había 2 bajas. He llevado 50 colmenas de Ceclavín a Cañaveral».</p>' +
+      '<textarea id="dict-in" rows="4" placeholder="¿Qué has hecho hoy?">' + esc(D.texto) + '</textarea>' +
+      '<div class="actions"><button class="btn' + (n ? '' : ' primary') + '" data-act="dict-prep"' + (D.busy ? ' disabled' : '') + '>' + (D.busy ? 'Preparando…' : n ? '🔄 Volver a preparar' : '✨ Preparar anotaciones') + '</button></div>' +
+      (D.err ? '<p class="err">' + D.err + '</p>' : '') +
+      (D.dudas.length ? '<div class="note"><b>Dudas:</b><ul>' + D.dudas.map((d) => '<li>' + esc(d) + '</li>').join('') + '</ul><p class="hint">Corrígelo abajo o añádelo al texto y vuelve a preparar.</p></div>' : '') +
+      (n ? '<h3>Revisa lo que se va a anotar</h3><div class="stack">' + D.acciones.map(dictCard).join('') + '</div><p class="err" id="dict-err" hidden></p>' +
+        '<button class="btn primary" style="width:100%;margin-top:12px" data-act="dict-guardar">✅ Anotar en el cuaderno</button>' : '');
+  }
+  /* Guarda un registro nuevo con los mismos efectos que el formulario normal (bajas, enjambres y traslados mueven colmenas). */
+  async function dictAplicar(a) {
+    const c = findCol(a.asentamientoId); if (!c) throw new Error('Falta el asentamiento');
+    if (a.tipo === 'alimentadores') { await alimPoner(c.id, a.n); return; }
+    let extra = {};
+    if (a.tipo === 'inspeccion') extra = { muestra: a.muestra, huerfanas: a.huerfanas || 0, cria: a.cria, reservas: a.reservas, varroa: a.varroa };
+    else if (a.tipo === 'tratamiento') { const mt = TRAT_METODOS.find((t) => t[0] === a.metodo) || TRAT_METODOS[0]; extra = { metodo: mt[0], producto: mt[0] === 'autorizado' ? 'Tratamiento autorizado: ' + (a.medicamento || '') : mt[1], tratadas: a.tratadas, retirada: a.retirada || '' }; }
+    else if (a.tipo === 'traslado') { const d = findCol(a.destinoId); extra = { origen: c.nombre, destino: d.nombre, destinoId: d.id, n: a.n, altitud: null, floracion: '' }; }
+    else if (a.tipo === 'cosecha') extra = { kg: a.kg, prod: a.prod || 'miel', producto: a.producto || '', lote: '' };
+    else if (a.tipo === 'baja') extra = { n: a.n, causa: a.causa, ajustado: true };
+    else if (a.tipo === 'enjambre') extra = { n: a.n, metodo: a.metodo, ajustado: true };
+    const doc = Object.assign({ tipo: a.tipo, asentamientoId: c.id, asentamientoNombre: c.nombre, fecha: a.fecha, notas: a.notas || '', ts: Date.now(), porIA: true }, extra);
+    await S.store.set(REG, S.store.newId(), doc);
+    if (a.tipo === 'traslado') {
+      const d = findCol(a.destinoId);
+      await S.store.update(COL, c.id, { colmenas: Math.max(0, (Number(c.colmenas) || 0) - a.n) });
+      await S.store.update(COL, d.id, { colmenas: (Number(d.colmenas) || 0) + a.n, llegada: a.fecha });
+    }
+    if (a.tipo === 'baja' || a.tipo === 'enjambre') {
+      const delta = a.tipo === 'baja' ? -a.n : a.n;
+      await S.store.update(COL, c.id, { colmenas: Math.max(0, (Number(c.colmenas) || 0) + delta) });
+      await S.store.set(CFG, 'main', cfgDoc({ total: Math.max(0, (Number(S.cfg.total) || 0) + delta) }));
+    }
+  }
+  async function dictGuardar() {
+    const g = (i, k) => { const e = document.getElementById('d' + i + '-' + k); return e ? (e.type === 'checkbox' ? e.checked : e.value) : undefined; };
+    const nn = (v) => v === '' || v == null ? null : Number(String(v).replace(',', '.'));
+    const L = [];
+    for (let i = 0; i < S.dict.acciones.length; i++) {
+      const a = Object.assign({}, S.dict.acciones[i]);
+      a.incluir = g(i, 'inc'); if (!a.incluir) continue;
+      a.asentamientoId = g(i, 'col'); a.fecha = g(i, 'fecha') || hoy(); a.notas = g(i, 'notas') || '';
+      ['muestra', 'huerfanas', 'varroa', 'tratadas', 'n', 'kg'].forEach((k) => { const v = g(i, k); if (v !== undefined) a[k] = nn(v); });
+      ['cria', 'reservas', 'metodo', 'medicamento', 'retirada', 'destino', 'prod', 'producto', 'causa'].forEach((k) => { const v = g(i, k); if (v !== undefined) a[k === 'destino' ? 'destinoId' : k] = v; });
+      const t = DICT_TIPOS[a.tipo] + ' (' + (i + 1) + ')', c = findCol(a.asentamientoId);
+      if (!c) return showErr('dict-err', t + ': elige el asentamiento.');
+      if (['baja', 'enjambre', 'traslado'].indexOf(a.tipo) >= 0 && !(Number.isInteger(a.n) && a.n > 0)) return showErr('dict-err', t + ': indica cuántas, con un número entero.');
+      if (a.tipo === 'alimentadores' && !(Number.isInteger(a.n) && a.n >= 0)) return showErr('dict-err', t + ': indica cuántos alimentadores hay colocados.');
+      if (a.tipo === 'traslado') { const d = findCol(a.destinoId); if (!d) return showErr('dict-err', t + ': elige el destino.'); if (d.id === c.id) return showErr('dict-err', t + ': el destino no puede ser el mismo.'); if (a.n > (Number(c.colmenas) || 0)) return showErr('dict-err', t + ': ' + c.nombre + ' solo tiene ' + (Number(c.colmenas) || 0) + ' colmenas.'); }
+      if (a.tipo === 'baja' && a.n > (Number(c.colmenas) || 0)) return showErr('dict-err', t + ': ' + c.nombre + ' solo tiene ' + (Number(c.colmenas) || 0) + ' colmenas.');
+      if (a.tipo === 'cosecha' && !(a.kg > 0)) return showErr('dict-err', t + ': indica los kilos.');
+      if (a.tipo === 'tratamiento' && a.metodo === 'autorizado' && !String(a.medicamento || '').trim()) return showErr('dict-err', t + ': escribe el nombre del medicamento autorizado.');
+      L.push(a);
+    }
+    if (!L.length) return showErr('dict-err', 'No hay nada marcado para anotar.');
+    const ok = await run(async () => { for (const a of L) await dictAplicar(a); }, L.length + ' ' + plural(L.length, 'anotación guardada', 'anotaciones guardadas') + ' en el cuaderno');
+    if (ok) { S.dict = { texto: '', acciones: [], dudas: [], busy: false, err: '' }; closeSheet(); render(); }
   }
   function sheetRuta() {
     const R = rutaCalc();
@@ -1306,6 +1421,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     return '<div class="stack">' +
       '<header class="top"><div class="brand">' + (LOGO ? '<img class="logo" src="' + LOGO + '" alt="Sorillo">' : '<span class="wordmark">SORILLO</span>') + '</div><p class="eyebrow">Cuaderno de campo</p><h1>' + esc(hoyTxt) + '</h1></header>' +
       avisos(hayEj) +
+      (iaListo() ? '<button class="btn primary" style="width:100%" data-act="dict-open">🎙️ Anotar el día con IA</button>' : '') +
       '<section class="hero" aria-label="Total de colmenas"><div class="big"><span class="num">' + total + '</span><span class="unit">colmenas</span></div>' +
       '<div class="bar' + (resto < 0 ? ' over' : '') + '" role="img" aria-label="' + pct + '% de las colmenas repartidas"><i style="width:' + pct + '%"></i></div>' +
       '<p class="sub">' + sub + '</p><div><button class="link" data-act="edit-total">Cambiar el total</button></div></section>' +
@@ -2013,6 +2129,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     else if (s.type === 'eqcampo') body = sheetEqCampo();
     else if (s.type === 'iag') body = sheetIag();
     else if (s.type === 'comb') body = sheetComb();
+    else if (s.type === 'dict') body = sheetDict();
     else if (s.type === 'prd') body = sheetPrd(s);
     else if (s.type === 'inicio') body = sheetInicio();
     else if (s.type === 'pago') body = sheetPago(s);
@@ -3415,6 +3532,9 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     else if (a === 'eq-campo') openSheet({ type: 'eqcampo' });
     else if (a === 'iag-open') openSheet({ type: 'iag' });
     else if (a === 'comb-new') abrirComb(null);
+    else if (a === 'dict-open') openSheet({ type: 'dict' });
+    else if (a === 'dict-prep') dictPreparar();
+    else if (a === 'dict-guardar') dictGuardar();
     else if (a === 'alim-step') { const c = S.col.find((x) => x.id === d.id); if (c) alimPoner(c.id, (Number(c.alimentadores) || 0) + Number(d.d)); }
     else if (a === 'alim-todos') { const c = S.col.find((x) => x.id === d.id); if (c) alimPoner(c.id, Number(c.colmenas) || 0); }
     else if (a === 'alim-cero') alimPoner(d.id, 0);
@@ -3626,6 +3746,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     const t = e.target;
     if (t && t.id === 'ia-in') S.ia.draft = t.value;
     if (t && t.id === 'iag-in') S.iag.draft = t.value;
+    if (t && t.id === 'dict-in') S.dict.texto = t.value;
     if (t && /^c-(km|lit|pre|fec|url|cons)$/.test(t.id)) { const m = { 'c-km': 'km', 'c-lit': 'litros', 'c-pre': 'pre', 'c-fec': 'fecha', 'c-url': 'enlace' }[t.id];
       if (m) S.comb[m] = t.value;
       if (t.id === 'c-cons') { S.cfg.consumos = Object.assign({}, S.cfg.consumos || {}); S.cfg.consumos[S.comb.veh] = Number(t.value) || 0; }
