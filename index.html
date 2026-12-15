@@ -272,6 +272,19 @@ textarea { min-height: 84px; resize: vertical; }
 .subnav.s4 button { font-size: .74rem; padding: 0 2px; }
 .subnav.s5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .subnav.s5 button { font-size: .68rem; padding: 0 2px; line-height: 1.1; }
+.fac-file { display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.fac-prev { display: flex; flex-wrap: wrap; gap: 8px; }
+.fac-th { position: relative; width: 96px; height: 120px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--surface-2); display: flex; align-items: center; justify-content: center; font-size: .75rem; text-align: center; padding: 4px; }
+.fac-th img { width: 100%; height: 100%; object-fit: cover; }
+.fac-th .x { position: absolute; top: 2px; right: 2px; width: 30px; height: 30px; font-size: 1.1rem; }
+.fac-lin { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid var(--line); border-left: 5px solid var(--accent); border-radius: var(--r); background: var(--surface); }
+.fac-lin-h { display: flex; justify-content: space-between; align-items: center; }
+.grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.fac-ver { display: flex; flex-direction: column; gap: 10px; }
+.fac-ver img { width: 100%; border-radius: 8px; border: 1px solid var(--line); }
+.fac-hecho { margin: 0; padding-left: 4px; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.fac-spin { width: 44px; height: 44px; border-radius: 50%; border: 4px solid var(--surface-2); border-top-color: var(--accent); animation: facgira 1s linear infinite; margin: 20px auto; }
+@keyframes facgira { to { transform: rotate(360deg); } }
 .cuad-sel { display: grid; gap: 6px; margin-bottom: 18px; }
 .cuad-sel select { min-height: 54px; font-weight: 700; font-size: 1.05rem; background-color: var(--surface); border: 2px solid var(--accent); border-radius: var(--r); padding: 0 44px 0 14px; cursor: pointer; -webkit-appearance: none; appearance: none;
   background-image: linear-gradient(45deg, transparent 50%, var(--ink) 50%), linear-gradient(135deg, var(--ink) 50%, transparent 50%); background-position: calc(100% - 22px) 50%, calc(100% - 16px) 50%; background-size: 6px 6px; background-repeat: no-repeat; }
@@ -1150,7 +1163,10 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     S.ia.busy = false; iaPintar();
   }
   /* ---------- motor de IA: Gemini (Firebase) o, si se configura, Claude a través de un servidor intermedio ---------- */
+  /* Lo que el equipo enseña al asistente (Resumen › Datos o desde el asistente): se añade a todas las instrucciones */
+  const iaSaberTxt = () => { const t = String((S.cfg && S.cfg.iaSaber) || '').trim(); return t ? '\n\nLO QUE DEBES SABER DE ESTA EXPLOTACIÓN (lo ha escrito el equipo; tenlo siempre en cuenta y, si choca con lo anterior, manda esto):\n' + t : ''; };
   async function iaMotor(hist, sistema) {
+    sistema = (sistema || '') + iaSaberTxt();
     const url = window.SORILLO_CLAUDE_URL;
     if (url) {
       let tok = '';
@@ -1229,12 +1245,25 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     return S.iag.msgs.map((m) => '<div class="iam ' + (m.role === 'user' ? 'yo' : 'ia') + '">' + (m.role === 'user' ? esc(m.text).replace(/\n/g, '<br>') : iaMd(m.text)) + '</div>').join('') +
       (S.iag.busy ? '<div class="iam ia"><p class="muted">Pensando…</p></div>' : '');
   }
+  function sheetIaSaber() {
+    return head('🧠 Asistente', 'Lo que el asistente debe saber') +
+      '<form data-form="iasaber" novalidate><p class="hint">Escribe aquí, con tus palabras, cómo trabajáis. El asistente lo lee <b>antes de cada pregunta</b>, también al anotar lo que habéis hecho y al leer facturas. Cuanto más concreto, mejor. Lo ve y lo puede cambiar todo el equipo.</p>' +
+      '<textarea id="ias-txt" rows="14" placeholder="Por ejemplo:\n- Tratamos la varroa con ácido oxálico en noviembre y con tiras en agosto.\n- Alimentamos con jarabe en otoño si las reservas están flojas, unos 2 kg por colmena.\n- «La nave» es el almacén del Polígono Los Santos.\n- El azúcar lo compramos en sacos de 20 kg a Proveedor X.\n- Contesta corto y con viñetas.">' + esc((S.cfg && S.cfg.iaSaber) || '') + '</textarea>' +
+      '<p class="err" id="ias-err" hidden></p><button class="btn primary" type="submit">Guardar</button></form>';
+  }
+  async function guardarIaSaber() {
+    const t = (document.getElementById('ias-txt') || {}).value || '';
+    if (t.length > 8000) return showErr('ias-err', 'Es demasiado largo: resúmelo un poco (máximo unas 8.000 letras).');
+    const ok = await run(() => S.store.set(CFG, 'main', cfgDoc({ iaSaber: t.trim() })), 'Guardado: el asistente lo tendrá en cuenta');
+    if (ok) closeSheet();
+  }
   function sheetIag() {
     return head('🤖 Asistente SORILLO', 'Pregúntame lo que quieras') +
       (iaListo() ? '<div class="ialog" id="iag-log">' + iagLogHtml() + '</div>' +
         '<form data-form="iag" class="iaf" novalidate><textarea id="iag-in" rows="3" placeholder="Escribe tu pregunta…">' + esc(S.iag.draft) + '</textarea>' +
         '<div class="actions"><button class="btn" type="button" data-act="dict-open">🎙️ Anotar lo que he hecho</button><button class="btn primary" type="submit" id="iag-btn"' + (S.iag.busy ? ' disabled' : '') + '>Enviar</button>' + (S.iag.msgs.length ? '<button class="btn" type="button" data-act="iag-new">Nueva conversación</button>' : '') + '</div></form>' +
-        '<p class="hint">Responde una IA (' + (window.SORILLO_CLAUDE_URL ? 'Claude, de Anthropic' : 'Gemini, de Google') + ') con los datos de la app. Puede equivocarse: comprueba lo importante.</p>'
+        '<p class="hint">Responde una IA (' + (window.SORILLO_CLAUDE_URL ? 'Claude, de Anthropic' : 'Gemini, de Google') + ') con los datos de la app. Puede equivocarse: comprueba lo importante.</p>' +
+        (S.soloCampo ? '' : '<div><button class="link" type="button" data-act="ia-saber">🧠 Enseñar al asistente cómo trabajáis' + ((S.cfg && S.cfg.iaSaber) ? ' (ya tiene instrucciones)' : '') + '</button></div>')
         : '<p class="hint">El asistente todavía no está activado en esta instalación.</p>');
   }
   function iagPintar() {
@@ -1445,7 +1474,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
       (true ? '<section class="sect"><h3>Temporada ' + y + '</h3><dl class="facts-row"><div class="tap" role="button" tabindex="0" data-act="open-prod" data-p="miel"><dt>Miel ›</dt><dd>' + fmtKg(kgMiel) + ' <small>kg</small></dd></div><div class="tap" role="button" tabindex="0" data-act="open-prod" data-p="polen"><dt>Polen seco ›</dt><dd>' + fmtKg(kgPolen) + ' <small>kg</small></dd></div><div class="tap" role="button" tabindex="0" data-act="open-prod" data-p="polenfresco"><dt>Polen fresco ›</dt><dd>' + fmtKg(kgPolenF) + ' <small>kg</small></dd></div><div><dt>Bajas ' + y + '</dt><dd>' + nBajas + '</dd></div><div class="tap" role="button" tabindex="0" data-act="edit-temp"><dt>Enjambres ›</dt><dd>' + nEnj + '</dd></div><div class="tap" role="button" tabindex="0" data-act="edit-temp"><dt>Inspecciones ›</dt><dd>' + nIns + '</dd></div><div class="tap" role="button" tabindex="0" data-act="edit-temp"><dt>Tratamientos ›</dt><dd>' + nTra + '</dd></div></dl><p class="hint">Toca Miel, Polen, Enjambres, Inspecciones o Tratamientos para apuntar o corregir los datos de la temporada.</p></section>' : '') +
       (S.reg.length ? '<section class="sect"><div class="sect-head"><h3>Últimos registros</h3><button class="link" data-act="nav" data-view="diario">Ver diario</button></div><div class="list">' + regs().slice(0, 3).map(filaReg).join('') + '</div></section>' : '') +
       (S.soloCampo ? '<section class="sect"><h3>Tu cuenta</h3><p class="hint">Conectado como <b>' + esc(S.user ? S.user.email || '' : '') + '</b> (acceso al cuaderno de campo) · <button class="link" data-act="logout">Cerrar sesión</button></p></section>' :
-      '<section class="sect"><h3>Datos</h3><p class="hint">Descarga un Excel con todo lo anotado (asentamientos, registros, cosecha, almacén, gastos, ingresos y subvenciones) para compartirlo con tu equipo.</p><button class="btn" data-act="exportar">⬇ Exportar datos a Excel</button><div class="actions" style="margin-top:10px"><button class="btn" data-act="copia">💾 Copia de seguridad</button><button class="btn" data-act="restaurar">Restaurar copia</button></div><input type="file" id="f-restaurar" accept=".json,application/json" hidden>' + (S.user ? '<p class="hint" style="margin-top:12px">Conectado como <b>' + esc(S.user.email || '') + '</b> · <button class="link" data-act="logout">Cerrar sesión</button></p>' : '') + (FB ? '<div class="actions" style="margin-top:10px"><button class="btn" data-act="eq-campo">👷 Usuarios solo de campo' + ((S.eqCampo || []).length ? ' (' + S.eqCampo.length + ')' : '') + '</button></div>' : '') + '</section>') +
+      '<section class="sect"><h3>Datos</h3><p class="hint">Descarga un Excel con todo lo anotado (asentamientos, registros, cosecha, almacén, gastos, ingresos y subvenciones) para compartirlo con tu equipo.</p><button class="btn" data-act="exportar">⬇ Exportar datos a Excel</button><button class="btn" data-act="ia-saber" style="margin-top:10px">🧠 Lo que el asistente debe saber</button><div class="actions" style="margin-top:10px"><button class="btn" data-act="copia">💾 Copia de seguridad</button><button class="btn" data-act="restaurar">Restaurar copia</button></div><input type="file" id="f-restaurar" accept=".json,application/json" hidden>' + (S.user ? '<p class="hint" style="margin-top:12px">Conectado como <b>' + esc(S.user.email || '') + '</b> · <button class="link" data-act="logout">Cerrar sesión</button></p>' : '') + (FB ? '<div class="actions" style="margin-top:10px"><button class="btn" data-act="eq-campo">👷 Usuarios solo de campo' + ((S.eqCampo || []).length ? ' (' + S.eqCampo.length + ')' : '') + '</button></div>' : '') + '</section>') +
       '</div>';
   }
 
@@ -1908,7 +1937,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     const det = [nEur ? nEur + ' en euros' : '', nKg ? nKg + ' en miel' : ''].filter(Boolean).join(' · ');
     return '<button class="row" data-act="sec" data-sec="asent"><span class="row-main"><b>Renta asentamientos</b><span class="muted">' + esc(rs.length + ' ' + plural(rs.length, 'asentamiento', 'asentamientos') + ' · ' + det) + '</span><span class="money-sub">≈ ' + eur(eurA / 12) + ' al mes · ' + eur(eurA) + ' al año' + (kgA ? ' + ' + fmtN(kgA) + ' kg de miel al año' : '') + '</span></span><span class="money">' + eur(eurA) + (kgA ? '<small class="muted"> + ' + fmtN(kgA) + ' kg</small>' : '') + '</span></button>';
   }
-  const finTabs = () => '<div class="subnav" style="grid-template-columns:repeat(3,minmax(0,1fr))" role="group" aria-label="Finanzas">' + [['gastos', 'Gastos'], ['ingresos', 'Ingresos'], ['existencias', 'Existencias miel'], ['subvenciones', 'Subvenciones'], ['patrimonio', 'Patrimonio']].map((t) => '<button data-act="fin-tab" data-v="' + t[0] + '"' + (S.finTab === t[0] ? ' aria-current="page"' : '') + '>' + t[1] + '</button>').join('') + '</div>';
+  const finTabs = () => '<div class="subnav" style="grid-template-columns:repeat(3,minmax(0,1fr))" role="group" aria-label="Finanzas">' + [['gastos', 'Gastos'], ['ingresos', 'Ingresos'], ['existencias', 'Existencias miel'], ['subvenciones', 'Subvenciones'], ['facturas', '🧾 Facturas'], ['patrimonio', 'Patrimonio']].map((t) => '<button data-act="fin-tab" data-v="' + t[0] + '"' + (S.finTab === t[0] ? ' aria-current="page"' : '') + '>' + t[1] + '</button>').join('') + '</div>';
   const KEY_OCULTO = 'sorillo-fin-oculto';
   try { S.oculto = localStorage.getItem(KEY_OCULTO) === '1'; } catch (e) { S.oculto = false; }
   const ocultaBtn = () => '<div class="actions" style="justify-content:flex-end;margin-bottom:8px"><button class="btn" data-act="exportar">⬇ Exportar datos</button><button class="btn" data-act="oculto" aria-pressed="' + !!S.oculto + '">' + (S.oculto ? '👁 Mostrar cifras' : '🙈 Ocultar cifras') + '</button></div>';
@@ -1949,11 +1978,11 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
   }
   const mask = (h) => S.oculto ? h.replace(/>([^<>]+)</g, (m, t) => '>' + t.replace(/\d[\d.,]*/g, '••••') + '<') : h;
   const viewFinanzas = () => mask(ocultaBtn() + viewFinanzasInt());
-  const viewFinanzasInt = () => S.finTab === 'ingresos' ? viewIngresos() : S.finTab === 'existencias' ? viewExistencias() : S.finTab === 'subvenciones' ? viewSubvenciones() : S.finTab === 'patrimonio' ? (S.patOk ? viewPatrimonio() : patBloqueado()) : viewGastos();
+  const viewFinanzasInt = () => S.finTab === 'ingresos' ? viewIngresos() : S.finTab === 'existencias' ? viewExistencias() : S.finTab === 'subvenciones' ? viewSubvenciones() : S.finTab === 'facturas' ? viewFacturas() : S.finTab === 'patrimonio' ? (S.patOk ? viewPatrimonio() : patBloqueado()) : viewGastos();
   function viewGastos() {
     if (!S.loaded.gas) return '<p class="muted">Abriendo las cuentas…</p>';
     const cab = '<header class="top"><p class="eyebrow">' + S.gas.length + ' ' + plural(S.gas.length, 'gasto registrado', 'gastos registrados') + '</p><h1>Finanzas</h1></header>' + finTabs();
-    const botones = '<div class="actions"><button class="btn primary" data-act="new-gas" data-tipo="variable">Gasto variable</button><button class="btn" data-act="new-gas" data-tipo="fijo">Gasto fijo</button><button class="btn" data-act="comb-new">⛽ Combustible de un recorrido</button></div>';
+    const botones = '<div class="actions"><button class="btn primary" data-act="new-gas" data-tipo="variable">Gasto variable</button><button class="btn" data-act="new-gas" data-tipo="fijo">Gasto fijo</button><button class="btn" data-act="comb-new">⛽ Combustible de un recorrido</button><button class="btn" data-act="fac-nueva">📷 Factura con IA</button></div>';
     if (!S.gas.length && !S.col.some((c) => rentaInfo(c))) return '<div class="stack">' + cab + '<div class="empty"><p>Aquí se organizan todos los gastos de la actividad. Los fijos son los que se repiten (seguros, cuotas, alquileres) y los variables los que van surgiendo (gasoil, alimento, material, jornales). Añade el primero para ver los totales.</p>' + botones + '</div></div>';
     const P = finCalc();
     const maxC = P.cats.length ? P.cats[0].n : 1;
@@ -2172,6 +2201,9 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     else if (s.type === 'prod') body = sheetProd(s);
     else if (s.type === 'alm') body = sheetAlm(s);
     else if (s.type === 'gas') body = sheetGas(s);
+    else if (s.type === 'fac') body = sheetFac(s);
+    else if (s.type === 'facver') body = sheetFacVer(s);
+    else if (s.type === 'iasaber') body = sheetIaSaber();
     else if (s.type === 'ing') body = sheetIng(s);
     else if (s.type === 'sub') body = sheetSub(s);
     else if (s.type === 'temp') body = sheetTemp();
@@ -3523,6 +3555,297 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     if (ok) closeSheet();
   }
 
+  /* ---------- Facturas: la IA lee la factura, la anota en Almacén y en Gastos y la guarda en el fichero ----------
+     Datos en Firestore (no en el móvil, para no llenar la memoria): «facturas» (datos) y «facturasArch» (el archivo en trozos). */
+  const FAC = 'facturas', FACA = 'facturasArch', FAC_TROZO = 700000;
+  S.fac = []; S.facOk = false; S.facErr = ''; S.facAnio = anioAct();
+  const facMem = { meta: {}, arch: {} };
+  let facEsc = false;
+  function facEscuchar() {
+    if (facEsc || S.soloCampo) return;
+    facEsc = true;
+    if (!S.fbDb) { S.facOk = true; return; }
+    S.fbDb.collection(FAC).onSnapshot((snap) => {
+      S.fac = snap.docs.map((x) => Object.assign({ id: x.id }, x.data())); S.facOk = true; S.facErr = '';
+      if (secOf(S.view) === 'finanzas') refresh();
+    }, (e) => {
+      S.facOk = true; S.facErr = e && e.code === 'permission-denied' ? 'permiso' : 'red'; facEsc = false;
+      if (secOf(S.view) === 'finanzas') refresh();
+      if (S.facErr === 'red') setTimeout(facEscuchar, 20000);
+    });
+  }
+  const facLocal = () => { S.fac = Object.keys(facMem.meta).map((id) => Object.assign({ id }, facMem.meta[id])); };
+  async function facPonerMeta(id, d) { if (S.fbDb) await S.fbDb.collection(FAC).doc(id).set(d); else { facMem.meta[id] = JSON.parse(JSON.stringify(d)); facLocal(); } }
+  async function facBorrarMeta(id) { if (S.fbDb) await S.fbDb.collection(FAC).doc(id).delete(); else { delete facMem.meta[id]; facLocal(); } }
+  async function facSubir(fid, archivos) {
+    const out = [];
+    for (let i = 0; i < archivos.length; i++) {
+      const a = archivos[i], n = Math.ceil(a.b64.length / FAC_TROZO);
+      for (let j = 0; j < n; j++) {
+        const id = fid + '_' + i + '_' + j, d = { fid, d: a.b64.slice(j * FAC_TROZO, (j + 1) * FAC_TROZO) };
+        if (S.fbDb) await S.fbDb.collection(FACA).doc(id).set(d); else facMem.arch[id] = d;
+      }
+      out.push({ tipo: a.tipo, nombre: a.nombre, partes: n });
+    }
+    return out;
+  }
+  async function facBajar(f, i) {
+    const a = (f.archivos || [])[i]; if (!a) return null;
+    let b64 = '';
+    for (let j = 0; j < a.partes; j++) {
+      const id = f.id + '_' + i + '_' + j;
+      const d = S.fbDb ? (await S.fbDb.collection(FACA).doc(id).get()).data() : facMem.arch[id];
+      b64 += (d && d.d) || '';
+    }
+    const bin = atob(b64), u = new Uint8Array(bin.length);
+    for (let k = 0; k < bin.length; k++) u[k] = bin.charCodeAt(k);
+    return URL.createObjectURL(new Blob([u], { type: a.tipo }));
+  }
+  async function facBorrarArch(f) {
+    for (let i = 0; i < (f.archivos || []).length; i++) for (let j = 0; j < f.archivos[i].partes; j++) {
+      const id = f.id + '_' + i + '_' + j;
+      if (S.fbDb) await S.fbDb.collection(FACA).doc(id).delete(); else delete facMem.arch[id];
+    }
+  }
+  /* Fotos: se reducen a JPEG para que ocupen poco. PDF: tal cual (hasta 6 MB). */
+  const leerDataUrl = (file) => new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = ko; r.readAsDataURL(file); });
+  async function facPreparar(file) {
+    const url = await leerDataUrl(file);
+    if (file.type === 'application/pdf') {
+      if (file.size > 6 * 1024 * 1024) throw new Error('El PDF «' + file.name + '» es demasiado grande (más de 6 MB).');
+      return { tipo: 'application/pdf', nombre: file.name || 'factura.pdf', b64: url.split(',')[1] };
+    }
+    if (!/^image\//.test(file.type)) throw new Error('«' + file.name + '» no es una foto ni un PDF.');
+    const img = await new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ko(new Error('No se pudo abrir la foto «' + file.name + '».')); i.src = url; });
+    const k = Math.min(1, 2000 / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+    const c = document.createElement('canvas'); c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+    const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+    const out = c.toDataURL('image/jpeg', 0.75);
+    return { tipo: 'image/jpeg', nombre: (file.name || 'foto').replace(/\.[^.]+$/, '') + '.jpg', b64: out.split(',')[1], prev: out };
+  }
+  async function facAnadirArchivos(files) {
+    const s = S.sheet; if (!s || s.type !== 'fac') return;
+    s.err = '';
+    for (const f of Array.from(files || [])) { try { s.archivos.push(await facPreparar(f)); } catch (e) { s.err = e.message || 'No se pudo leer el archivo.'; } }
+    drawSheet(false);
+  }
+  /* Lo que la IA debe devolver */
+  const almNombre = (x) => x.nombre + (x.detalle ? ' (' + x.detalle + ')' : '');
+  const almOrden = () => S.alm.slice().sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es'));
+  function facSistema() {
+    const cats = CAT_ALM.map((c) => 'material:' + c[0] + ' (' + c[1] + ')').concat(CAT_ENV.map((c) => 'envasadora:' + c[0] + ' (' + c[1] + ')')).join(', ');
+    return 'Eres el lector de facturas de SORILLO Miel Artesanal, una empresa de apicultura y envasado de miel en España. ' +
+      'Lee la factura, albarán o ticket de los archivos adjuntos (puede tener varias páginas) y devuelve SOLO un JSON con esta forma:\n' +
+      '{"proveedor":"","nif":"","numero":"","fecha":"AAAA-MM-DD","base":número o null,"iva":número o null,"total":número,' +
+      '"lineas":[{"descripcion":"","cantidad":número o null,"unidad":"","importe":número o null,"almacenId":"","nuevoArticulo":"","tipoAlmacen":"","cantidadAlmacen":número o null,"unidadAlmacen":"","categoriaGasto":""}],"dudas":[""]}\n' +
+      'REGLAS:\n- total = importe total a pagar, con IVA. base = base imponible. iva = cuota de IVA en euros. Números con punto decimal, sin símbolo €.\n' +
+      '- importe de cada línea = importe de esa línea tal como aparece (normalmente sin IVA).\n' +
+      '- Si la línea es material que se guarda (alimento para abejas, jarabe, azúcar, pasta, tratamientos, cera, cuadros, colmenas, tarros, tapas, etiquetas, cajas…): ' +
+      'pon en almacenId el id EXACTO del artículo de la lista ARTÍCULOS DEL ALMACÉN que corresponda (mismo producto y presentación). Si no hay ninguno, deja almacenId vacío y pon en nuevoArticulo un nombre corto (por ejemplo «Jarabe», «Azúcar», «Apipasta») y en tipoAlmacen uno de: ' + cats + ' (escribe solo la parte antes del paréntesis, por ejemplo material:alimento).\n' +
+      '- cantidadAlmacen = cantidad expresada en la UNIDAD DEL ARTÍCULO DEL ALMACÉN. Ejemplos: artículo «Jarabe» en kg y la factura dice 20 garrafas de 25 kg → 500. Artículo «Azúcar (saco 20 kg)» en sacos y la factura dice 1000 kg → 50. Para artículos nuevos pon también unidadAlmacen (kg, ud, l, sacos o cajas).\n' +
+      '- Portes, transporte, servicios, mano de obra, combustible, seguros, cuotas, descuentos: almacenId y nuevoArticulo vacíos, cantidadAlmacen null.\n' +
+      '- categoriaGasto: una de ' + CAT_GAS.join(' | ') + '. El alimento (jarabe, azúcar, pasta, proteína) es «Alimentación de las abejas».\n' +
+      '- Si algo no se lee o no estás seguro, ponlo en dudas (frases cortas en español). Si un dato no aparece, null o "".';
+  }
+  function facContexto() {
+    return 'ARTÍCULOS DEL ALMACÉN (id | nombre | sección | tipo | unidad):\n' + (almOrden().map((x) => x.id + ' | ' + almNombre(x) + ' | ' + secAlm(x) + ' | ' + catK(x) + ' | ' + (x.unidad || 'ud')).join('\n') || '(vacío)') +
+      '\nHOY: ' + hoy();
+  }
+  const nOrNull = (v) => { const n = Number(String(v == null ? '' : v).replace(',', '.')); return v === '' || v == null || !isFinite(n) ? null : n; };
+  function facNormalizar(j) {
+    j = j || {};
+    const lineas = (Array.isArray(j.lineas) ? j.lineas : []).map((l) => {
+      const x = S.alm.find((y) => y.id === l.almacenId);
+      const tipo = /^(material|envasadora):/.test(l.tipoAlmacen || '') ? l.tipoAlmacen : 'material:otro';
+      const alm = x ? x.id : (l.nuevoArticulo ? 'nuevo' : '');
+      return { desc: String(l.descripcion || ''), cant: nOrNull(l.cantidad), uniF: String(l.unidad || ''), imp: nOrNull(l.importe),
+        cat: CAT_GAS.indexOf(l.categoriaGasto) >= 0 ? l.categoriaGasto : 'Otros', alm, nom: String(l.nuevoArticulo || ''), tipo,
+        q: nOrNull(l.cantidadAlmacen), uni: x ? (x.unidad || 'ud') : (UNIDADES.some((u) => u[0] === l.unidadAlmacen) ? l.unidadAlmacen : 'ud') };
+    });
+    const f = /^\d{4}-\d{2}-\d{2}$/.test(j.fecha || '') ? j.fecha : hoy();
+    return { proveedor: String(j.proveedor || ''), nif: String(j.nif || ''), numero: String(j.numero || ''), fecha: f, base: nOrNull(j.base), iva: nOrNull(j.iva), total: nOrNull(j.total),
+      lineas, dudas: (Array.isArray(j.dudas) ? j.dudas : []).filter(Boolean).map(String), gasto: true, almacen: true };
+  }
+  async function facLeerIA() {
+    const s = S.sheet; if (!s || s.type !== 'fac') return;
+    if (!s.archivos.length) { s.err = 'Primero añade una foto o el PDF de la factura.'; drawSheet(false); return; }
+    if (!(window.SORILLO_IA && window.SORILLO_IA.leer)) { s.err = 'El asistente IA no está disponible. Puedes rellenarla a mano.'; drawSheet(false); return; }
+    s.paso = 'leyendo'; s.err = ''; drawSheet(false);
+    try {
+      const parts = [{ text: facContexto() + '\n\nLee esta factura y devuelve el JSON.' }].concat(s.archivos.map((a) => ({ inlineData: { mimeType: a.tipo, data: a.b64 } })));
+      let t = await window.SORILLO_IA.leer(parts, facSistema() + iaSaberTxt());
+      t = String(t || '').replace(/^```(json)?/i, '').replace(/```\s*$/, '').trim();
+      const j = JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1));
+      if (S.sheet !== s) return;
+      s.datos = facNormalizar(j); s.paso = 'revisar';
+    } catch (e) {
+      if (S.sheet !== s) return;
+      s.paso = 'subir'; s.err = e instanceof SyntaxError ? 'La IA no ha devuelto la factura bien leída. Prueba con una foto más clara o rellénala a mano.' : iaError(e);
+    }
+    drawSheet(false);
+  }
+  /* Lee lo que hay escrito en la hoja de revisión para no perderlo al redibujar */
+  function facLeerForm() {
+    const s = S.sheet, D = s && s.datos; if (!D || !document.getElementById('fh-total')) return D;
+    D.proveedor = val('fh-prov'); D.nif = val('fh-nif'); D.numero = val('fh-num'); D.fecha = val('fh-fecha'); D.total = num('fh-total'); D.base = num('fh-base'); D.iva = num('fh-iva');
+    D.gasto = !!(document.getElementById('fh-gas') || {}).checked; D.almacen = !!(document.getElementById('fh-alm') || {}).checked;
+    D.lineas.forEach((l, i) => {
+      l.desc = val('fl-desc-' + i); l.imp = num('fl-imp-' + i); l.cat = val('fl-cat-' + i) || 'Otros'; l.alm = val('fl-alm-' + i);
+      l.nom = val('fl-nom-' + i); l.tipo = val('fl-tipo-' + i) || 'material:otro'; l.q = num('fl-q-' + i); l.uni = val('fl-uni-' + i) || 'ud';
+      const x = S.alm.find((y) => y.id === l.alm); if (x) l.uni = x.unidad || 'ud';
+    });
+    return D;
+  }
+  function facLineaHtml(l, i) {
+    const x = S.alm.find((y) => y.id === l.alm);
+    const grupo = (sec, t) => { const it = almOrden().filter((y) => secAlm(y) === sec); return it.length ? '<optgroup label="' + t + '">' + it.map((y) => '<option value="' + esc(y.id) + '"' + (y.id === l.alm ? ' selected' : '') + '>' + esc(almNombre(y)) + ' · ' + esc(y.unidad || 'ud') + '</option>').join('') + '</optgroup>' : ''; };
+    const tipos = CAT_ALM.map((c) => ['material:' + c[0], c[1]]).concat(CAT_ENV.map((c) => ['envasadora:' + c[0], 'Envasado · ' + c[1]]));
+    return '<div class="fac-lin" data-i="' + i + '"><div class="fac-lin-h"><b>Línea ' + (i + 1) + '</b><button type="button" class="link" data-act="fac-quitar" data-i="' + i + '">Quitar</button></div>' +
+      fld('fl-desc-' + i, 'Concepto', inp('fl-desc-' + i, 'text', l.desc, 'autocomplete="off"'), l.cant != null || l.uniF ? 'En la factura: ' + esc(fmtN(l.cant) + ' ' + l.uniF) : '') +
+      '<div class="grid2">' + fld('fl-imp-' + i, 'Importe (€)', inp('fl-imp-' + i, 'number', l.imp, 'step="0.01" inputmode="decimal"')) +
+      fld('fl-cat-' + i, 'Gasto en', '<select id="fl-cat-' + i + '">' + CAT_GAS.map((c) => '<option' + (c === l.cat ? ' selected' : '') + '>' + esc(c) + '</option>').join('') + '</select>') + '</div>' +
+      fld('fl-alm-' + i, 'Al almacén', '<select id="fl-alm-' + i + '" class="fl-alm" data-i="' + i + '"><option value="">— No va al almacén —</option><option value="nuevo"' + (l.alm === 'nuevo' ? ' selected' : '') + '>➕ Artículo nuevo…</option>' + grupo('material', 'Material del campo') + grupo('envasadora', 'Material de envasado') + '</select>') +
+      '<div id="fl-nuevo-' + i + '"' + (l.alm === 'nuevo' ? '' : ' hidden') + ' class="grid2">' + fld('fl-nom-' + i, 'Nombre del artículo', inp('fl-nom-' + i, 'text', l.nom, 'autocomplete="off"')) +
+      fld('fl-tipo-' + i, 'Tipo', '<select id="fl-tipo-' + i + '">' + tipos.map((t) => '<option value="' + t[0] + '"' + (t[0] === l.tipo ? ' selected' : '') + '>' + esc(t[1]) + '</option>').join('') + '</select>') + '</div>' +
+      '<div id="fl-cant-' + i + '"' + (l.alm ? '' : ' hidden') + ' class="grid2">' + fld('fl-q-' + i, 'Cantidad que entra', inp('fl-q-' + i, 'number', l.q, 'min="0" step="any" inputmode="decimal"')) +
+      (x ? fld('fl-uni-' + i, 'Unidad', '<input id="fl-uni-' + i + '" type="text" value="' + esc(x.unidad || 'ud') + '" readonly>') : fld('fl-uni-' + i, 'Unidad', '<select id="fl-uni-' + i + '">' + UNIDADES.map((u) => '<option value="' + u[0] + '"' + (u[0] === l.uni ? ' selected' : '') + '>' + esc(u[1]) + '</option>').join('') + '</select>')) + '</div>' +
+      (x ? '<p class="hint">Ahora hay ' + (sinContar(x) ? 'sin contar' : fmtN(x.cantidad) + ' ' + esc(x.unidad || 'ud')) + ' de ' + esc(almNombre(x)) + '.</p>' : '') + '</div>';
+  }
+  function sheetFac(s) {
+    if (s.paso === 'leyendo') return head('Factura', 'Leyendo la factura…') + '<p class="hint">🤖 La IA está leyendo ' + s.archivos.length + ' ' + plural(s.archivos.length, 'archivo', 'archivos') + '. Tarda unos segundos.</p><div class="fac-spin" aria-hidden="true"></div>';
+    if (s.paso !== 'revisar') {
+      return head('Factura', 'Añadir una factura') +
+        '<p class="hint">Haz una foto a la factura (si tiene varias hojas, una foto por hoja) o elige el PDF. La IA la lee y te enseña lo que va a anotar antes de guardar nada.</p>' +
+        '<div class="actions"><label class="btn primary fac-file">📷 Hacer foto<input type="file" id="fac-foto" accept="image/*" capture="environment" hidden></label>' +
+        '<label class="btn fac-file">📎 Elegir foto o PDF<input type="file" id="fac-file" accept="image/*,application/pdf" multiple hidden></label></div>' +
+        (s.archivos.length ? '<div class="fac-prev">' + s.archivos.map((a, i) => '<div class="fac-th">' + (a.prev ? '<img src="' + a.prev + '" alt="Hoja ' + (i + 1) + '">' : '<span>📄 ' + esc(a.nombre) + '</span>') + '<button type="button" class="x" data-act="fac-quitar-arch" data-i="' + i + '" aria-label="Quitar">×</button></div>').join('') + '</div>' : '') +
+        (s.err ? '<p class="err">' + esc(s.err) + '</p>' : '') +
+        '<div class="actions"><button class="btn primary" data-act="fac-leer"' + (s.archivos.length ? '' : ' disabled') + '>🤖 Leer con IA</button><button class="btn" data-act="fac-mano">Rellenar a mano</button></div>';
+    }
+    const D = s.datos;
+    const dup = D.numero && S.fac.find((f) => keyN(f.numero) === keyN(D.numero) && keyN(f.proveedor) === keyN(D.proveedor));
+    const suma = D.lineas.reduce((a, l) => a + (Number(l.imp) || 0), 0);
+    return head('Factura', 'Revisa antes de guardar') +
+      (D.dudas.length ? '<div class="note"><b>La IA tiene dudas:</b><ul>' + D.dudas.map((d) => '<li>' + esc(d) + '</li>').join('') + '</ul></div>' : '') +
+      (dup ? '<p class="err">⚠️ Ya hay una factura nº ' + esc(dup.numero) + ' de ' + esc(dup.proveedor) + ' del ' + esc(fmtCorta(dup.fecha)) + '. Si es la misma, no la guardes otra vez.</p>' : '') +
+      '<form data-form="fac" novalidate>' +
+      '<div class="grid2">' + fld('fh-prov', 'Proveedor', inp('fh-prov', 'text', D.proveedor, 'autocomplete="off"')) + fld('fh-nif', 'NIF', inp('fh-nif', 'text', D.nif, 'autocomplete="off"'), 'Opcional') + '</div>' +
+      '<div class="grid2">' + fld('fh-num', 'Nº de factura', inp('fh-num', 'text', D.numero, 'autocomplete="off"')) + fld('fh-fecha', 'Fecha', inp('fh-fecha', 'date', D.fecha)) + '</div>' +
+      '<div class="grid3">' + fld('fh-base', 'Base (€)', inp('fh-base', 'number', D.base, 'step="0.01" inputmode="decimal"')) + fld('fh-iva', 'IVA (€)', inp('fh-iva', 'number', D.iva, 'step="0.01" inputmode="decimal"')) + fld('fh-total', 'Total (€)', inp('fh-total', 'number', D.total, 'min="0" step="0.01" inputmode="decimal"')) + '</div>' +
+      '<h3>Líneas de la factura</h3>' + (D.lineas.length ? D.lineas.map(facLineaHtml).join('') : '<p class="hint">Sin líneas. Añade al menos una para saber a qué gasto va.</p>') +
+      '<div><button type="button" class="btn" data-act="fac-linea">＋ Añadir línea</button></div>' +
+      (D.lineas.length && D.total && Math.abs(suma - D.total) > 0.05 ? '<p class="hint">Las líneas suman ' + eur(suma) + ' y el total es ' + eur(D.total) + ' (la diferencia suele ser el IVA). En Gastos se anota el <b>total</b>, repartido entre las categorías.</p>' : '') +
+      '<h3>Qué hacer al guardar</h3>' +
+      '<label class="chk"><input type="checkbox" id="fh-alm"' + (D.almacen ? ' checked' : '') + '>Sumar al Almacén lo que llega</label>' +
+      '<label class="chk"><input type="checkbox" id="fh-gas"' + (D.gasto ? ' checked' : '') + '>Anotar en Gastos</label>' +
+      '<p class="hint">La factura (foto o PDF) se guarda en Finanzas › Facturas.</p>' +
+      '<p class="err" id="fh-err" hidden></p><button class="btn primary" type="submit">Guardar factura</button></form>';
+  }
+  async function guardarFac() {
+    const s = S.sheet; if (!s || s.type !== 'fac' || s.guardando) return;
+    const D = facLeerForm();
+    if (!D.total || D.total <= 0) return showErr('fh-err', 'Indica el total de la factura.');
+    if (!D.fecha) return showErr('fh-err', 'Indica la fecha de la factura.');
+    for (const l of D.lineas) if (l.alm && D.almacen) {
+      if (!(l.q > 0)) return showErr('fh-err', 'Indica cuánto entra al almacén en «' + (l.desc || 'línea') + '», o elige «No va al almacén».');
+      if (l.alm === 'nuevo' && !l.nom) return showErr('fh-err', 'Ponle nombre al artículo nuevo de «' + (l.desc || 'línea') + '».');
+    }
+    if (S.fbDb && !navigator.onLine) return showErr('fh-err', 'Necesitas conexión para guardar la factura en el fichero.');
+    s.guardando = true;
+    const btn = document.querySelector('form[data-form="fac"] button[type="submit"]'); if (btn) { btn.disabled = true; btn.textContent = 'Guardando…'; }
+    const fid = S.store.newId();
+    let archivos;
+    try { archivos = await facSubir(fid, s.archivos); }
+    catch (e) {
+      s.guardando = false; if (btn) { btn.disabled = false; btn.textContent = 'Guardar factura'; }
+      return showErr('fh-err', e && e.code === 'permission-denied' ? 'Firebase no deja guardar facturas todavía: falta añadir el permiso de «facturas» en las reglas de la base de datos.' : 'No se pudo subir la factura. Revisa la conexión y prueba otra vez.');
+    }
+    const ref = 'Factura' + (D.numero ? ' nº ' + D.numero : '') + (D.proveedor ? ' de ' + D.proveedor : '');
+    const movs = [], gastoIds = [];
+    if (D.almacen) for (const l of D.lineas) {
+      if (!l.alm || !(l.q > 0)) continue;
+      if (l.alm === 'nuevo') {
+        const id = S.store.newId(), p = l.tipo.split(':');
+        const doc = { nombre: l.nom, categoria: p[1] || 'otro', cantidad: l.q, unidad: l.uni || 'ud', notas: 'Creado desde la ' + ref, ts: Date.now() };
+        if (p[0] === 'envasadora') doc.sec = 'envasadora';
+        await S.store.set(ALM, id, doc); movs.push({ id, q: l.q, nombre: l.nom, unidad: doc.unidad, nuevo: true });
+      } else {
+        const x = S.alm.find((y) => y.id === l.alm); if (!x) continue;
+        await S.store.update(ALM, x.id, { cantidad: Math.round(((sinContar(x) ? 0 : Number(x.cantidad) || 0) + l.q) * 1000) / 1000 });
+        movs.push({ id: x.id, q: l.q, nombre: almNombre(x), unidad: x.unidad || 'ud' });
+      }
+    }
+    if (D.gasto) {
+      const g = {}; D.lineas.forEach((l) => { const k = l.cat || 'Otros'; (g[k] = g[k] || { imp: 0, d: [] }).imp += Number(l.imp) || 0; if (l.desc) g[k].d.push(l.desc); });
+      let ks = Object.keys(g); const sum = ks.reduce((a, k) => a + g[k].imp, 0);
+      if (!ks.length || sum <= 0) { ks = [ks[0] || 'Otros']; g[ks[0]] = { imp: 1, d: (g[ks[0]] || { d: [] }).d }; }
+      const tot = ks.reduce((a, k) => a + g[k].imp, 0); let resto = Math.round(D.total * 100);
+      ks.forEach((k, i) => {
+        const c = i === ks.length - 1 ? resto : Math.round(D.total * 100 * g[k].imp / tot); resto -= c;
+        const id = S.store.newId(); gastoIds.push(id);
+        const con = ((D.proveedor ? D.proveedor + ': ' : '') + (g[k].d.join(', ') || k)).slice(0, 90);
+        S.store.set(GAS, id, { tipo: 'variable', concepto: con, importe: c / 100, categoria: k, fecha: D.fecha, litros: null, frecuencia: null, notas: ref, facturaId: fid, ts: Date.now() });
+      });
+    }
+    const lineas = D.lineas.map((l) => ({ desc: l.desc, cant: l.cant, uniF: l.uniF, imp: l.imp, cat: l.cat }));
+    try {
+      await facPonerMeta(fid, { proveedor: D.proveedor, nif: D.nif, numero: D.numero, fecha: D.fecha, base: D.base, iva: D.iva, total: D.total, lineas, archivos, movs, gastoIds, por: (S.user && S.user.email) || '', ts: Date.now() });
+    } catch (e) { toast('Se anotó en Almacén y Gastos, pero no se pudo guardar la ficha de la factura.'); }
+    closeSheet();
+    toast('Factura guardada' + (movs.length ? ' · ' + movs.length + ' al almacén' : '') + (gastoIds.length ? ' · ' + gastoIds.length + ' ' + plural(gastoIds.length, 'gasto', 'gastos') : ''));
+    S.finTab = 'facturas'; if (secOf(S.view) === 'finanzas') render();
+  }
+  function viewFacturas() {
+    const cab = '<header class="top"><p class="eyebrow">' + S.fac.length + ' ' + plural(S.fac.length, 'factura guardada', 'facturas guardadas') + '</p><h1>Finanzas</h1></header>' + finTabs();
+    const btn = '<div class="actions"><button class="btn primary" data-act="fac-nueva">📷 Añadir factura</button></div>';
+    const aviso = S.facErr === 'permiso' ? '<p class="err">Firebase todavía no deja ver ni guardar facturas: falta añadir el permiso de «facturas» en las reglas de la base de datos.</p>' : S.facErr === 'red' ? '<p class="hint">Sin conexión: las facturas se ven cuando vuelva la cobertura.</p>' : '';
+    if (!S.facOk) return '<div class="stack">' + cab + '<p class="muted">Abriendo el fichero de facturas…</p></div>';
+    if (!S.fac.length) return '<div class="stack">' + cab + aviso + '<div class="empty"><p>Aquí se guardan las facturas de compra. Haz una foto o sube el PDF: la IA la lee, suma al Almacén lo que llega (jarabe, azúcar, tratamientos, tarros…), la anota en Gastos y la guarda aquí para tenerla siempre a mano.</p>' + btn + '</div></div>';
+    const anios = Array.from(new Set(S.fac.map((f) => String(f.fecha || '').slice(0, 4)).filter(Boolean))).sort().reverse();
+    const an = S.facAnio === 'todas' || anios.indexOf(S.facAnio) >= 0 ? S.facAnio : (anios[0] || 'todas');
+    const l = S.fac.filter((f) => an === 'todas' || String(f.fecha || '').slice(0, 4) === an).sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)) || (b.ts || 0) - (a.ts || 0));
+    const tot = l.reduce((a, f) => a + (Number(f.total) || 0), 0);
+    const prov = {}; l.forEach((f) => { const k = f.proveedor || 'Sin proveedor'; prov[k] = (prov[k] || 0) + (Number(f.total) || 0); });
+    const pv = Object.keys(prov).sort((a, b) => prov[b] - prov[a]);
+    return '<div class="stack">' + cab + aviso + btn +
+      '<div class="actions">' + fld('fac-anio', 'Año', '<select id="fac-anio">' + anios.map((y) => '<option' + (y === an ? ' selected' : '') + '>' + y + '</option>').join('') + '<option value="todas"' + (an === 'todas' ? ' selected' : '') + '>Todas</option></select>') + '</div>' +
+      '<dl class="facts-row c2"><div><dt>Facturas</dt><dd>' + l.length + '</dd></div><div><dt>Total</dt><dd>' + eur(tot) + '</dd></div></dl>' +
+      (pv.length > 1 ? plegable('fac-prov', 'Por proveedor', pv.length + ' proveedores', '<div class="list">' + pv.map((k) => '<div class="row"><span class="row-main"><b>' + esc(k) + '</b></span><span class="money">' + eur(prov[k]) + '</span></div>').join('') + '</div>') : '') +
+      '<div class="list">' + l.map((f) => '<button class="row" data-act="fac-ver" data-id="' + esc(f.id) + '"><span class="row-main"><b>' + esc(f.proveedor || 'Sin proveedor') + '</b><span class="muted">' + esc([fmtCorta(f.fecha), f.numero ? 'nº ' + f.numero : '', (f.archivos || []).length ? '📎' : ''].filter(Boolean).join(' · ')) + '</span>' +
+        ((f.lineas || []).length ? '<span class="note">' + esc(f.lineas.map((x) => x.desc).filter(Boolean).join(', ').slice(0, 120)) + '</span>' : '') + '</span><span class="money">' + eur(f.total) + '</span></button>').join('') + '</div></div>';
+  }
+  function sheetFacVer(s) {
+    const f = S.fac.find((x) => x.id === s.id); if (!f) return '';
+    const gas = (f.gastoIds || []).map((id) => S.gas.find((g) => g.id === id)).filter(Boolean);
+    return head('Factura' + (f.numero ? ' nº ' + f.numero : ''), f.proveedor || 'Sin proveedor') +
+      '<dl class="facts-row c2"><div><dt>Fecha</dt><dd>' + esc(fmtCorta(f.fecha)) + '</dd></div><div><dt>Total</dt><dd>' + eur(f.total) + '</dd></div>' +
+      (f.base != null ? '<div><dt>Base</dt><dd>' + eur(f.base) + '</dd></div>' : '') + (f.iva != null ? '<div><dt>IVA</dt><dd>' + eur(f.iva) + '</dd></div>' : '') + '</dl>' +
+      (f.nif ? '<p class="hint">NIF: ' + esc(f.nif) + '</p>' : '') +
+      ((f.lineas || []).length ? '<h3>Líneas</h3><div class="list">' + f.lineas.map((l) => '<div class="row"><span class="row-main"><b>' + esc(l.desc || '—') + '</b><span class="muted">' + esc([l.cant != null ? fmtN(l.cant) + ' ' + (l.uniF || '') : '', l.cat].filter(Boolean).join(' · ')) + '</span></span><span class="money">' + (l.imp != null ? eur(l.imp) : '') + '</span></div>').join('') + '</div>' : '') +
+      '<h3>Qué se anotó</h3><ul class="fac-hecho">' + ((f.movs || []).map((m) => '<li>📦 Almacén: +' + esc(fmtN(m.q) + ' ' + m.unidad) + ' de ' + esc(m.nombre) + (m.nuevo ? ' (artículo nuevo)' : '') + '</li>').join('') +
+        (gas.length ? gas.map((g) => '<li>💶 Gasto: ' + esc(g.categoria) + ' · ' + eur(g.importe) + '</li>').join('') : (f.gastoIds || []).length ? '<li>💶 Gastos anotados (ya no están en la lista)</li>' : '') || '<li>Nada: solo se guardó en el fichero.</li>') + '</ul>' +
+      ((f.archivos || []).length ? '<h3>Archivo</h3>' + (s.urls ? '<div class="fac-ver">' + s.urls.map((u, i) => u ? (f.archivos[i].tipo === 'application/pdf' ? '<a class="btn" href="' + u + '" target="_blank" rel="noopener" download="' + esc(f.archivos[i].nombre) + '">📄 Abrir ' + esc(f.archivos[i].nombre) + '</a>' : '<a href="' + u + '" target="_blank" rel="noopener" download="' + esc(f.archivos[i].nombre) + '"><img src="' + u + '" alt="Hoja ' + (i + 1) + ' de la factura"></a>') : '<p class="err">No se pudo abrir la hoja ' + (i + 1) + '.</p>').join('') + '</div>'
+        : '<div class="actions"><button class="btn primary" data-act="fac-abrir" data-id="' + esc(f.id) + '"' + (s.cargando ? ' disabled' : '') + '>' + (s.cargando ? 'Abriendo…' : '📄 Ver la factura') + '</button></div>') : '') +
+      '<div id="del-zone"><button class="btn plain" data-act="fac-del" data-id="' + esc(f.id) + '">Eliminar factura</button></div>';
+  }
+  async function facAbrir(id) {
+    const s = S.sheet, f = S.fac.find((x) => x.id === id); if (!s || !f) return;
+    s.cargando = true; drawSheet(false);
+    const urls = [];
+    for (let i = 0; i < (f.archivos || []).length; i++) { try { urls.push(await facBajar(f, i)); } catch (e) { urls.push(null); } }
+    if (S.sheet !== s) return;
+    s.cargando = false; s.urls = urls; drawSheet(false);
+  }
+  async function facBorrar(id, deshacer) {
+    const f = S.fac.find((x) => x.id === id); if (!f) return;
+    if (deshacer) {
+      for (const m of (f.movs || [])) { const x = S.alm.find((y) => y.id === m.id); if (x && !sinContar(x)) await S.store.update(ALM, x.id, { cantidad: Math.max(0, Math.round(((Number(x.cantidad) || 0) - m.q) * 1000) / 1000) }); }
+      for (const g of (f.gastoIds || [])) if (S.gas.some((y) => y.id === g)) await S.store.del(GAS, g);
+    }
+    try { await facBorrarArch(f); await facBorrarMeta(id); closeSheet(); toast(deshacer ? 'Factura eliminada y anotaciones deshechas' : 'Factura eliminada'); if (!S.fbDb) render(); }
+    catch (e) { toast('No se pudo eliminar. Revisa la conexión.'); }
+  }
+
   function confirmZone(text, act, id) {
     const z = document.getElementById('del-zone'); if (!z) return;
     z.innerHTML = '<p class="hint" style="margin-bottom:10px">' + text + '</p><div class="actions"><button class="btn danger" data-act="' + act + '" data-id="' + esc(id) + '">Sí, eliminar</button><button class="btn" data-act="cancel-del">Cancelar</button></div>';
@@ -3534,8 +3857,19 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     const a = t.dataset.act, d = t.dataset;
     if (a === 'nav') { S.view = d.view; S.cuad = d.view; render(); window.scrollTo(0, 0); }
     else if (a === 'sec') { ponerModo('campo'); S.patOk = false; S.view = d.sec === 'cuaderno' ? S.cuad : d.sec; render(); window.scrollTo(0, 0); }
-    else if (a === 'add') { const sc = secOf(S.view); openSheet(sc === 'almacen' ? { type: 'alm' } : sc === 'finanzas' ? { type: S.finTab === 'ingresos' ? 'ing' : 'gas' } : { type: 'reg' }); }
+    else if (a === 'add') { const sc = secOf(S.view); openSheet(sc === 'almacen' ? { type: 'alm' } : sc === 'finanzas' ? (S.finTab === 'facturas' ? { type: 'fac', paso: 'subir', archivos: [] } : { type: S.finTab === 'ingresos' ? 'ing' : 'gas' }) : { type: 'reg' }); }
     else if (a === 'filtro-alm') { S.filtroAlm = d.v; render(); }
+    else if (a === 'fac-nueva') openSheet({ type: 'fac', paso: 'subir', archivos: [] });
+    else if (a === 'fac-leer') facLeerIA();
+    else if (a === 'fac-mano') { S.sheet.datos = facNormalizar({ lineas: [{}] }); S.sheet.datos.lineas[0].alm = ''; S.sheet.paso = 'revisar'; drawSheet(false); }
+    else if (a === 'fac-quitar-arch') { S.sheet.archivos.splice(Number(d.i), 1); drawSheet(false); }
+    else if (a === 'fac-linea') { const D = facLeerForm(); D.lineas.push({ desc: '', cant: null, uniF: '', imp: null, cat: 'Otros', alm: '', nom: '', tipo: 'material:otro', q: null, uni: 'ud' }); drawSheet(false); }
+    else if (a === 'fac-quitar') { const D = facLeerForm(); D.lineas.splice(Number(d.i), 1); drawSheet(false); }
+    else if (a === 'fac-ver') openSheet({ type: 'facver', id: d.id });
+    else if (a === 'fac-abrir') facAbrir(d.id);
+    else if (a === 'fac-del') { const z = document.getElementById('del-zone'); if (z) z.innerHTML = '<p class="hint" style="margin-bottom:10px">¿Eliminar esta factura? Puedes deshacer también lo que anotó (restar del almacén lo que sumó y borrar sus gastos) o quitarla solo del fichero.</p><div class="actions"><button class="btn danger" data-act="fac-del-ok" data-id="' + esc(d.id) + '" data-des="1">Eliminar y deshacer</button><button class="btn" data-act="fac-del-ok" data-id="' + esc(d.id) + '">Solo del fichero</button><button class="btn" data-act="cancel-del">Cancelar</button></div>'; }
+    else if (a === 'fac-del-ok') facBorrar(d.id, !!d.des);
+    else if (a === 'ia-saber') openSheet({ type: 'iasaber' });
     else if (a === 'alm-tab') { S.almTab = d.v === 'productos' ? 'productos' : 'material'; render(); window.scrollTo(0, 0); }
     else if (a === 'env-anio') { S.envAnio = d.v; render(); }
     else if (a === 'filtro-prd-e') { S.filtroPrdE = d.v; S.filtroPrdV = 'todas'; render(); }
@@ -3638,7 +3972,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     }
     else if (a === 'fold') { const k = t.dataset.k; S.abierto[k] = !S.abierto[k]; try { localStorage.setItem(KEY_ABIERTO, JSON.stringify(S.abierto)); } catch (e) { /* sin almacenamiento */ } render(); }
     else if (a === 'pin-olvido') { const z = document.getElementById('pin-help'); if (z) z.hidden = !z.hidden; }
-    else if (a === 'fin-tab') { if (d.v === 'patrimonio' && !S.patOk) { pedirPat(); return; } S.patOk = d.v === 'patrimonio' && S.patOk; S.finTab = d.v === 'ingresos' || d.v === 'existencias' || d.v === 'subvenciones' || d.v === 'patrimonio' ? d.v : 'gastos'; render(); window.scrollTo(0, 0); }
+    else if (a === 'fin-tab') { if (d.v === 'patrimonio' && !S.patOk) { pedirPat(); return; } S.patOk = d.v === 'patrimonio' && S.patOk; S.finTab = d.v === 'ingresos' || d.v === 'existencias' || d.v === 'subvenciones' || d.v === 'facturas' || d.v === 'patrimonio' ? d.v : 'gastos'; render(); window.scrollTo(0, 0); }
     else if (a === 'pat-abrir') pedirPat();
     else if (a === 'edit-valmiel') openSheet({ type: 'valmiel' });
     else if (a === 'edit-valcol') openSheet({ type: 'valcol' });
@@ -3683,6 +4017,8 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
   document.addEventListener('submit', (e) => {
     e.preventDefault();
     const f = e.target, k = f.dataset.form;
+    if (k === 'fac') { guardarFac(); return; }
+    if (k === 'iasaber') { guardarIaSaber(); return; }
     if (k === 'reg') guardarReg(f); else if (k === 'col') guardarCol(f); else if (k === 'pin') guardarPin(f); else if (k === 'prd') guardarPrd(f); else if (k === 'total') guardarTotal(); else if (k === 'inicio') guardarInicio(); else if (k === 'alm') guardarAlm(f); else if (k === 'gas') guardarGas(f); else if (k === 'prod') guardarProd(f); else if (k === 'ing') guardarIng(f); else if (k === 'sub') guardarSub(f); else if (k === 'temp') guardarTemp(f); else if (k === 'valmiel') guardarValMiel(f); else if (k === 'pat') guardarPat(f); else if (k === 'tar') guardarTar(f); else if (k === 'lote') guardarLote(); else if (k === 'fmt') guardarFmt(f); else if (k === 'ped') guardarPed(f); else if (k === 'sen-nuevos') guardarSenNuevos(); else if (k === 'sen') guardarSen(f); else if (k === 'ia') iaEnviar(val('ia-in')); else if (k === 'iag') iagEnviar(val('iag-in')); else if (k === 'comb') guardarComb(); else if (k === 'valcol') guardarValCol(); else if (k === 'eqcampo') {
       const m = String(val('eq-mail') || '').trim().toLowerCase();
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(m)) showErr('eq-err', 'Escribe un correo válido.');
@@ -3691,6 +4027,9 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
   });
   document.addEventListener('change', (e) => {
     const t = e.target;
+    if (t.id === 'fac-file' || t.id === 'fac-foto') { facAnadirArchivos(t.files); t.value = ''; return; }
+    if (t.classList && t.classList.contains('fl-alm')) { const i = t.dataset.i, D = facLeerForm(); if (D) { drawSheet(false); } return; }
+    if (t.id === 'fac-anio') { S.facAnio = t.value; render(); return; }
     if (t.id === 'cuad-nav') { S.view = t.value; S.cuad = t.value; render(); window.scrollTo(0, 0); return; }
     if (t.classList && t.classList.contains('alim-in')) { alimPoner(t.dataset.id, t.value); return; }
     if (t.id === 'alim-desc') { try { localStorage.setItem('sorillo-alim-desc', t.checked ? '1' : '0'); } catch (e) { /* sin almacenamiento */ } return; }
@@ -3889,6 +4228,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     S.store.watch(PED, (d) => { S.ped = d; S.loaded.ped = true; refresh(); setTimeout(revisarRecordatorios, 1500); });
     S.store.watch(SEN, (d) => { S.sen = d; S.loaded.sen = true; refresh(); });
     S.store.watch(LEC, (d) => { S.lec = d; S.loaded.lec = true; refresh(); });
+    facEscuchar();
     render(); updateNet();
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* opcional */ }
     async function conectar() {
@@ -3933,6 +4273,23 @@ window.SORILLO_IA = {
       try {
         const model = getGenerativeModel(ai, { model: m, systemInstruction: sistema, generationConfig: { temperature: 0.4 } });
         const r = await model.generateContent({ contents });
+        return r.response.text();
+      } catch (e) {
+        ultimo = e;
+        if (!/404|not.?found|not supported|unsupported/i.test(String((e && e.message) || ''))) throw e;
+      }
+    }
+    throw ultimo;
+  },
+  /* Lee documentos (fotos o PDF) y devuelve JSON */
+  async leer(parts, sistema) {
+    listo = listo || arrancar();
+    const { ai, getGenerativeModel } = await listo;
+    let ultimo;
+    for (const m of MODELOS) {
+      try {
+        const model = getGenerativeModel(ai, { model: m, systemInstruction: sistema, generationConfig: { temperature: 0.1, responseMimeType: 'application/json' } });
+        const r = await model.generateContent({ contents: [{ role: 'user', parts }] });
         return r.response.text();
       } catch (e) {
         ultimo = e;
