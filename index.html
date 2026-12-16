@@ -2661,20 +2661,29 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     /* Agrupado por formato: cuántos tarros hay de cada uno y, dentro, de qué miel o polen. */
     /* Cada tamaño de miel muestra siempre todas las mieles que se hacen en ese tamaño (CATALOGO), aunque no haya tarros (16/12/2026) */
     const delCat = (f) => (f.prod || 'miel') === 'miel' ? CATALOGO.filter((c) => c[2].some((t) => tamG(t) === gFmt(f))).map((c) => c[0]) : [];
-    const fmts = S.fmt.filter((f) => filas.some((x) => x.formatoId === f.id) || delCat(f).length).sort(ordFmt);
+    /* El polen seco va aparte, al final, en una sola parte azul: 20 g (tarro 45 g), 125 g (tarro 250 g) y 220 g (tarro 500 g) (16/12/2026) */
+    const esPol = (f) => f.prod === 'polen';
+    const fmts = S.fmt.filter((f) => !esPol(f) && (filas.some((x) => x.formatoId === f.id) || delCat(f).length)).sort(ordFmt);
+    const fmtsPol = S.fmt.filter((f) => esPol(f) && (filas.some((x) => x.formatoId === f.id) || TARRO_POLEN[tamTxt(gFmt(f))])).sort(ordFmt);
+    const nomPol = (f, x) => 'Polen ' + (/fresc/i.test(x.variedad || '') ? 'fresco' : 'seco') + ' ' + tamTxt(gFmt(f)) + (TARRO_POLEN[tamTxt(gFmt(f))] ? ' (tarro ' + TARRO_POLEN[tamTxt(gFmt(f))] + ')' : '');
+    const filasPol = fmtsPol.reduce((acc, f) => { const l = filas.filter((x) => x.formatoId === f.id);
+      if (!l.some((x) => !/fresc/i.test(x.variedad || ''))) l.unshift(S.tar.find((y) => y.formatoId === f.id && /^seco$/i.test((y.variedad || '').trim())) || { id: tarId(f.id, 'Seco'), formatoId: f.id, variedad: 'Seco', cantidad: 0, nuevo: true });
+      return acc.concat(l.map((x) => ({ x, nom: nomPol(f, x) }))); }, []);
     const ORD_V = ['Encina', 'Bosque', 'Retama', 'Flores', 'Con pistachos', 'Con nueces', 'Con trufa'];
     const rangoV = (v) => { const i = ORD_V.indexOf(canonVar(v)); return i < 0 ? 99 : i; };
     const filasDe = (f) => { const l = filas.filter((x) => x.formatoId === f.id);
       delCat(f).forEach((v) => { if (!l.some((x) => canonVar(x.variedad) === v)) l.push(S.tar.find((y) => y.formatoId === f.id && canonVar(y.variedad) === v) || { id: tarId(f.id, v), formatoId: f.id, variedad: v, cantidad: 0, nuevo: true }); });
       return l.sort((a, b) => rangoV(a.variedad) - rangoV(b.variedad) || varTxt(a.variedad).localeCompare(varTxt(b.variedad), 'es')); };
-    const fila = (x) => { const st = Number(x.cantidad) || 0, r = res[x.id] || 0, disp = st - r, ex = ' data-fid="' + esc(x.formatoId) + '" data-v="' + esc(x.variedad) + '"';
-      return '<div class="item"><button class="item-main" data-act="edit-tar" data-id="' + esc(x.id) + '"' + ex + '><b>' + esc(varTxt(x.variedad)) + '</b>' +
+    const fila = (x, nom) => { const st = Number(x.cantidad) || 0, r = res[x.id] || 0, disp = st - r, ex = ' data-fid="' + esc(x.formatoId) + '" data-v="' + esc(x.variedad) + '"';
+      return '<div class="item"><button class="item-main" data-act="edit-tar" data-id="' + esc(x.id) + '"' + ex + '><b>' + (nom ? '<span class="vm vm-polen">' + esc(nom) + '</span>' : esc(varTxt(x.variedad))) + '</b>' +
         (r ? '<span class="muted">' + r + ' en pedidos abiertos · disponibles ' + disp + '</span>' : '') + (disp < 0 ? '<span class="pill k-late"><i></i>Faltan ' + (-disp) + ' para los pedidos</span>' : st === 0 && !x.nuevo ? '<span class="pill k-late"><i></i>Agotado</span>' : '') + '</button>' +
         '<span class="qty">' + st + ' <small>tarros</small></span>' +
         '<button class="step" data-act="step-tar" data-id="' + esc(x.id) + '"' + ex + ' data-d="-1" aria-label="Restar un tarro">−1</button><button class="step" data-act="step-tar" data-id="' + esc(x.id) + '"' + ex + ' data-d="1" aria-label="Sumar un tarro">+1</button></div>'; };
     return '<div class="stack">' + cabEnv('Existencias') + botones +
-      (fmts.length ? fmts.map((f) => { const l = filasDe(f), t = l.reduce((a, x) => a + (Number(x.cantidad) || 0), 0);
-          return '<section class="sect"><div class="catline"><h3>' + esc(f.nombre) + '</h3><span class="muted"><b>' + t + '</b> ' + plural(t, 'tarro', 'tarros') + '</span></div>' + (l.length ? '<div class="list">' + l.map(fila).join('') + '</div>' : '<p class="muted">Sin tarros ahora mismo.</p>') + '</section>'; }).join('')
+      (fmts.length || filasPol.length ? fmts.map((f) => { const l = filasDe(f), t = l.reduce((a, x) => a + (Number(x.cantidad) || 0), 0);
+          return '<section class="sect"><div class="catline"><h3>' + esc(f.nombre) + '</h3><span class="muted"><b>' + t + '</b> ' + plural(t, 'tarro', 'tarros') + '</span></div>' + (l.length ? '<div class="list">' + l.map((x) => fila(x)).join('') + '</div>' : '<p class="muted">Sin tarros ahora mismo.</p>') + '</section>'; }).join('') +
+        (filasPol.length ? (() => { const t = filasPol.reduce((a, o) => a + (Number(o.x.cantidad) || 0), 0);
+          return '<section class="sect"><div class="catline"><h3><span class="vm vm-polen">Polen seco</span></h3><span class="muted"><b>' + t + '</b> ' + plural(t, 'tarro', 'tarros') + '</span></div><div class="list">' + filasPol.map((o) => fila(o.x, o.nom)).join('') + '</div></section>'; })() : '')
         : '<div class="empty"><p>Todavía no hay tarros envasados. Pulsa <b>Envasar</b> cada vez que llenéis tarros, o <b>Ajustar existencias</b> para apuntar los que ya tenéis.</p></div>') +
       '<p class="hint">Los tarros suben al envasar y bajan cuando un pedido pasa a «Enviado» o «Entregado». Usa −1 / +1 para roturas, muestras o regalos. Los kilos y las estadísticas están en <b>Envasado</b>.</p></div>';
   }
