@@ -2659,16 +2659,21 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     const botones = '<div class="actions"><button class="btn primary" data-act="new-lote">🫙 Envasar</button><button class="btn" data-act="new-ped">+ Nuevo pedido</button><button class="btn" data-act="new-tar">Ajustar existencias</button></div>';
     if (!S.fmt.length) return '<div class="stack">' + cabEnv('Existencias') + sinFormatos() + '</div>';
     /* Agrupado por formato: cuántos tarros hay de cada uno y, dentro, de qué miel o polen. */
-    /* Miel 2 kg, 250 g y 45 g se ven siempre, aunque no queden tarros (16/12/2026) */
-    const fijo = (f) => (f.prod || 'miel') === 'miel' && [2000, 250, 45].includes(gFmt(f));
-    const fmts = S.fmt.filter((f) => filas.some((x) => x.formatoId === f.id) || fijo(f)).sort(ordFmt);
-    const fila = (x) => { const st = Number(x.cantidad) || 0, r = res[x.id] || 0, disp = st - r;
-      return '<div class="item"><button class="item-main" data-act="edit-tar" data-id="' + esc(x.id) + '"><b>' + esc(varTxt(x.variedad)) + '</b>' +
-        (r ? '<span class="muted">' + r + ' en pedidos abiertos · disponibles ' + disp + '</span>' : '') + (disp < 0 ? '<span class="pill k-late"><i></i>Faltan ' + (-disp) + ' para los pedidos</span>' : st === 0 ? '<span class="pill k-late"><i></i>Agotado</span>' : '') + '</button>' +
+    /* Cada tamaño de miel muestra siempre todas las mieles que se hacen en ese tamaño (CATALOGO), aunque no haya tarros (16/12/2026) */
+    const delCat = (f) => (f.prod || 'miel') === 'miel' ? CATALOGO.filter((c) => c[2].some((t) => tamG(t) === gFmt(f))).map((c) => c[0]) : [];
+    const fmts = S.fmt.filter((f) => filas.some((x) => x.formatoId === f.id) || delCat(f).length).sort(ordFmt);
+    const ORD_V = ['Encina', 'Bosque', 'Retama', 'Flores', 'Con pistachos', 'Con nueces', 'Con trufa'];
+    const rangoV = (v) => { const i = ORD_V.indexOf(canonVar(v)); return i < 0 ? 99 : i; };
+    const filasDe = (f) => { const l = filas.filter((x) => x.formatoId === f.id);
+      delCat(f).forEach((v) => { if (!l.some((x) => canonVar(x.variedad) === v)) l.push(S.tar.find((y) => y.formatoId === f.id && canonVar(y.variedad) === v) || { id: tarId(f.id, v), formatoId: f.id, variedad: v, cantidad: 0, nuevo: true }); });
+      return l.sort((a, b) => rangoV(a.variedad) - rangoV(b.variedad) || varTxt(a.variedad).localeCompare(varTxt(b.variedad), 'es')); };
+    const fila = (x) => { const st = Number(x.cantidad) || 0, r = res[x.id] || 0, disp = st - r, ex = ' data-fid="' + esc(x.formatoId) + '" data-v="' + esc(x.variedad) + '"';
+      return '<div class="item"><button class="item-main" data-act="edit-tar" data-id="' + esc(x.id) + '"' + ex + '><b>' + esc(varTxt(x.variedad)) + '</b>' +
+        (r ? '<span class="muted">' + r + ' en pedidos abiertos · disponibles ' + disp + '</span>' : '') + (disp < 0 ? '<span class="pill k-late"><i></i>Faltan ' + (-disp) + ' para los pedidos</span>' : st === 0 && !x.nuevo ? '<span class="pill k-late"><i></i>Agotado</span>' : '') + '</button>' +
         '<span class="qty">' + st + ' <small>tarros</small></span>' +
-        '<button class="step" data-act="step-tar" data-id="' + esc(x.id) + '" data-d="-1" aria-label="Restar un tarro">−1</button><button class="step" data-act="step-tar" data-id="' + esc(x.id) + '" data-d="1" aria-label="Sumar un tarro">+1</button></div>'; };
+        '<button class="step" data-act="step-tar" data-id="' + esc(x.id) + '"' + ex + ' data-d="-1" aria-label="Restar un tarro">−1</button><button class="step" data-act="step-tar" data-id="' + esc(x.id) + '"' + ex + ' data-d="1" aria-label="Sumar un tarro">+1</button></div>'; };
     return '<div class="stack">' + cabEnv('Existencias') + botones +
-      (fmts.length ? fmts.map((f) => { const l = filas.filter((x) => x.formatoId === f.id).sort((a, b) => varTxt(a.variedad).localeCompare(varTxt(b.variedad), 'es')), t = l.reduce((a, x) => a + (Number(x.cantidad) || 0), 0);
+      (fmts.length ? fmts.map((f) => { const l = filasDe(f), t = l.reduce((a, x) => a + (Number(x.cantidad) || 0), 0);
           return '<section class="sect"><div class="catline"><h3>' + esc(f.nombre) + '</h3><span class="muted"><b>' + t + '</b> ' + plural(t, 'tarro', 'tarros') + '</span></div>' + (l.length ? '<div class="list">' + l.map(fila).join('') + '</div>' : '<p class="muted">Sin tarros ahora mismo.</p>') + '</section>'; }).join('')
         : '<div class="empty"><p>Todavía no hay tarros envasados. Pulsa <b>Envasar</b> cada vez que llenéis tarros, o <b>Ajustar existencias</b> para apuntar los que ya tenéis.</p></div>') +
       '<p class="hint">Los tarros suben al envasar y bajan cuando un pedido pasa a «Enviado» o «Entregado». Usa −1 / +1 para roturas, muestras o regalos. Los kilos y las estadísticas están en <b>Envasado</b>.</p></div>';
@@ -2689,8 +2694,8 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     if (!S.fmt.length) return head('Envasadora', 'Ajustar existencias') + sinFormatos();
     return head('Envasadora', x ? 'Corregir existencias' : 'Ajustar existencias') + '<form data-form="tar" data-id="' + esc(s.id || '') + '" novalidate>' +
       '<p class="hint">Para apuntar los tarros que ya tenéis llenos o corregir un recuento. Para registrar un envasado nuevo usa <b>Envasar</b>, que además descuenta el material.</p>' +
-      fld('t-fmt', 'Formato', '<select id="t-fmt"' + (x ? ' disabled' : '') + '>' + opcFmt(x ? x.formatoId : '') + '</select>') +
-      fld('t-var', 'Variedad', inp('t-var', 'text', x ? x.variedad : '', 'list="dl-evar" autocomplete="off" placeholder="Encina, bosque, con trufa…"' + (x ? ' disabled' : ''))) + dlVar() +
+      fld('t-fmt', 'Formato', '<select id="t-fmt"' + (x ? ' disabled' : '') + '>' + opcFmt(x ? x.formatoId : (s.fid || '')) + '</select>') +
+      fld('t-var', 'Variedad', inp('t-var', 'text', x ? x.variedad : (s.v || ''), 'list="dl-evar" autocomplete="off" placeholder="Encina, bosque, con trufa…"' + (x ? ' disabled' : ''))) + dlVar() +
       fld('t-n', 'Tarros que hay ahora', inp('t-n', 'number', x ? x.cantidad : '', 'min="0" step="1" inputmode="numeric"')) +
       '<p class="err" id="t-err" hidden></p><button class="btn primary" type="submit">Guardar</button></form>';
   }
@@ -4130,8 +4135,9 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     else if (a === 'ask-del-lote') { const z = document.getElementById('del-zone'); if (z) z.innerHTML = '<p class="hint" style="margin-bottom:10px">Se restan sus tarros de las existencias.</p><label class="chk" style="margin-bottom:10px"><input type="checkbox" id="lote-dev" checked>Devolver también el material al almacén y los kilos al bidón</label><div class="actions"><button class="btn danger" data-act="del-lote" data-id="' + esc(d.id) + '">Sí, eliminar</button><button class="btn" data-act="cancel-del">Cancelar</button></div>'; }
     else if (a === 'del-lote') borrarLote(d.id, !!(document.getElementById('lote-dev') || {}).checked);
     else if (a === 'new-tar') openSheet({ type: 'tar' });
-    else if (a === 'edit-tar') openSheet({ type: 'tar', id: d.id });
-    else if (a === 'step-tar') { const t0 = S.tar.find((y) => y.id === d.id); if (t0) run(() => S.store.update(TAR, t0.id, { cantidad: Math.max(0, (Number(t0.cantidad) || 0) + Number(d.d)), ts: Date.now() })); }
+    else if (a === 'edit-tar') openSheet({ type: 'tar', id: S.tar.some((y) => y.id === d.id) ? d.id : '', fid: d.fid, v: d.v });
+    else if (a === 'step-tar') { const t0 = S.tar.find((y) => y.id === d.id); if (t0) run(() => S.store.update(TAR, t0.id, { cantidad: Math.max(0, (Number(t0.cantidad) || 0) + Number(d.d)), ts: Date.now() }));
+      else if (d.fid && d.v && Number(d.d) > 0) run(() => S.store.set(TAR, tarId(d.fid, d.v), { formatoId: d.fid, variedad: vCat(d.v), cantidad: Number(d.d), ts: Date.now() })); }
     else if (a === 'new-fmt') openSheet({ type: 'fmt' });
     else if (a === 'edit-fmt') openSheet({ type: 'fmt', id: d.id });
     else if (a === 'fmt-base') crearFormatosBase();
