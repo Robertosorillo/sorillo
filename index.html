@@ -336,10 +336,10 @@ textarea { min-height: 84px; resize: vertical; }
 details.est > summary { cursor: pointer; font-variant-numeric: tabular-nums; }
 details.est + details.est { margin-top: 8px; }
 /* Colores de cada tipo de miel (15/12/2026) */
-:root { --v-encina: #7a4a1f; --v-bosque: #1f5a2e; --v-retama: #9a6a00; --v-flores: #c2266f; --v-polen: #1d5fbf; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --v-encina: #d9a06b; --v-bosque: #6fc48a; --v-retama: #e3b341; --v-flores: #f28cbf; --v-polen: #7fb2ff; } }
-:root[data-theme="dark"] { --v-encina: #d9a06b; --v-bosque: #6fc48a; --v-retama: #e3b341; --v-flores: #f28cbf; --v-polen: #7fb2ff; }
-.vm-encina { color: var(--v-encina); } .vm-bosque { color: var(--v-bosque); } .vm-retama { color: var(--v-retama); } .vm-flores { color: var(--v-flores); } .vm-polen { color: var(--v-polen); }
+:root { --v-encina: #7a4a1f; --v-bosque: #1f5a2e; --v-retama: #9a6a00; --v-flores: #c2266f; --v-polen: #1d5fbf; --v-nueces: #c25a00; --v-pistacho: #6b8a1a; --v-trufa: #4f6578; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --v-encina: #d9a06b; --v-bosque: #6fc48a; --v-retama: #e3b341; --v-flores: #f28cbf; --v-polen: #7fb2ff; --v-nueces: #f5a25a; --v-pistacho: #b5d36a; --v-trufa: #a9bccb; } }
+:root[data-theme="dark"] { --v-encina: #d9a06b; --v-bosque: #6fc48a; --v-retama: #e3b341; --v-flores: #f28cbf; --v-polen: #7fb2ff; --v-nueces: #f5a25a; --v-pistacho: #b5d36a; --v-trufa: #a9bccb; }
+.vm-encina { color: var(--v-encina); } .vm-bosque { color: var(--v-bosque); } .vm-retama { color: var(--v-retama); } .vm-flores { color: var(--v-flores); } .vm-polen { color: var(--v-polen); } .vm-nueces { color: var(--v-nueces); } .vm-pistacho { color: var(--v-pistacho); } .vm-trufa { color: var(--v-trufa); }
 </style>
 
 <div id="login" class="login" hidden></div>
@@ -2209,7 +2209,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
   }
 
   /* Colorea los nombres de cada tipo de miel y el polen (Envasadora, Almacén, Finanzas y sus ventanas) */
-  const VM_RE = /\b(encina|bosque|retama|mil ?flores|flores|polen|seco|fresco)\b/gi;
+  const VM_RE = /\b((?:con )?(?:nueces|nuez|pistachos?|trufa)|encina|bosque|retama|mil ?flores|flores|polen|seco|fresco)\b/gi;
   const VM_SALTA = { SCRIPT: 1, STYLE: 1, OPTION: 1, SELECT: 1, TEXTAREA: 1, INPUT: 1 };
   function pintarMieles(root) {
     if (!root) return;
@@ -2225,7 +2225,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
       while ((m = VM_RE.exec(t))) {
         if (m.index > ult) fr.appendChild(document.createTextNode(t.slice(ult, m.index)));
         const k = m[1].toLowerCase(), sp = document.createElement('span');
-        sp.className = 'vm vm-' + (/flores/.test(k) ? 'flores' : /^(seco|fresco)$/.test(k) ? 'polen' : k); sp.textContent = m[0]; fr.appendChild(sp); ult = m.index + m[0].length;
+        sp.className = 'vm vm-' + (/flores/.test(k) ? 'flores' : /^(seco|fresco)$/.test(k) ? 'polen' : /nue/.test(k) ? 'nueces' : /pistach/.test(k) ? 'pistacho' : /trufa/.test(k) ? 'trufa' : k); sp.textContent = m[0]; fr.appendChild(sp); ult = m.index + m[0].length;
       }
       if (ult < t.length) fr.appendChild(document.createTextNode(t.slice(ult)));
       n.parentNode.replaceChild(fr, n);
@@ -2659,7 +2659,9 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     const botones = '<div class="actions"><button class="btn primary" data-act="new-lote">🫙 Envasar</button><button class="btn" data-act="new-ped">+ Nuevo pedido</button><button class="btn" data-act="new-tar">Ajustar existencias</button></div>';
     if (!S.fmt.length) return '<div class="stack">' + cabEnv('Existencias') + sinFormatos() + '</div>';
     /* Agrupado por formato: cuántos tarros hay de cada uno y, dentro, de qué miel o polen. */
-    const fmts = S.fmt.filter((f) => filas.some((x) => x.formatoId === f.id)).sort(ordFmt);
+    /* Miel 2 kg, 250 g y 45 g se ven siempre, aunque no queden tarros (16/12/2026) */
+    const fijo = (f) => (f.prod || 'miel') === 'miel' && [2000, 250, 45].includes(gFmt(f));
+    const fmts = S.fmt.filter((f) => filas.some((x) => x.formatoId === f.id) || fijo(f)).sort(ordFmt);
     const fila = (x) => { const st = Number(x.cantidad) || 0, r = res[x.id] || 0, disp = st - r;
       return '<div class="item"><button class="item-main" data-act="edit-tar" data-id="' + esc(x.id) + '"><b>' + esc(varTxt(x.variedad)) + '</b>' +
         (r ? '<span class="muted">' + r + ' en pedidos abiertos · disponibles ' + disp + '</span>' : '') + (disp < 0 ? '<span class="pill k-late"><i></i>Faltan ' + (-disp) + ' para los pedidos</span>' : st === 0 ? '<span class="pill k-late"><i></i>Agotado</span>' : '') + '</button>' +
@@ -2667,11 +2669,12 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
         '<button class="step" data-act="step-tar" data-id="' + esc(x.id) + '" data-d="-1" aria-label="Restar un tarro">−1</button><button class="step" data-act="step-tar" data-id="' + esc(x.id) + '" data-d="1" aria-label="Sumar un tarro">+1</button></div>'; };
     return '<div class="stack">' + cabEnv('Existencias') + botones +
       (fmts.length ? fmts.map((f) => { const l = filas.filter((x) => x.formatoId === f.id).sort((a, b) => varTxt(a.variedad).localeCompare(varTxt(b.variedad), 'es')), t = l.reduce((a, x) => a + (Number(x.cantidad) || 0), 0);
-          return '<section class="sect"><div class="catline"><h3>' + esc(f.nombre) + '</h3><span class="muted"><b>' + t + '</b> ' + plural(t, 'tarro', 'tarros') + '</span></div><div class="list">' + l.map(fila).join('') + '</div></section>'; }).join('')
+          return '<section class="sect"><div class="catline"><h3>' + esc(f.nombre) + '</h3><span class="muted"><b>' + t + '</b> ' + plural(t, 'tarro', 'tarros') + '</span></div>' + (l.length ? '<div class="list">' + l.map(fila).join('') + '</div>' : '<p class="muted">Sin tarros ahora mismo.</p>') + '</section>'; }).join('')
         : '<div class="empty"><p>Todavía no hay tarros envasados. Pulsa <b>Envasar</b> cada vez que llenéis tarros, o <b>Ajustar existencias</b> para apuntar los que ya tenéis.</p></div>') +
       '<p class="hint">Los tarros suben al envasar y bajan cuando un pedido pasa a «Enviado» o «Entregado». Usa −1 / +1 para roturas, muestras o regalos. Los kilos y las estadísticas están en <b>Envasado</b>.</p></div>';
   }
-  const ordFmt = (a, b) => String(a.prod || '').localeCompare(String(b.prod || '')) || (Number(a.gramos) || 0) - (Number(b.gramos) || 0) || String(a.nombre).localeCompare(String(b.nombre), 'es');
+  const gFmt = (f) => Number(f.gramos) || tamG(f.nombre);
+  const ordFmt = (a, b) => String(a.prod || '').localeCompare(String(b.prod || '')) || gFmt(a) - gFmt(b) || String(a.nombre).localeCompare(String(b.nombre), 'es');
   function opcFmt(sel) { return S.fmt.slice().sort(ordFmt).map((f) => '<option value="' + esc(f.id) + '"' + (f.id === sel ? ' selected' : '') + '>' + esc(f.nombre) + '</option>').join(''); }
   /* Lo que vendéis: tipo de miel, miel base (para las especiales) y tamaños. */
   const TODOS_TAM = ['5 kg', '2 kg', '1 kg', '500 g', '250 g', '45 g'];
