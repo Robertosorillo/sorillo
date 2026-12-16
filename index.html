@@ -1193,8 +1193,8 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
 
   /* ---------- asistente general: pregunta lo que quieras desde cualquier pantalla ---------- */
   S.iag = { msgs: [], busy: false, draft: '' };
-  const IAG_EJEMPLOS_CAMPO = ['¿Qué colmenares llevan más días sin revisar?', '¿Dónde he tratado contra la varroa y cuándo se puede retirar?', '¿Cuántas bajas llevamos este invierno y por qué?', '¿Qué me queda de alimento en el almacén?'];
-  const IAG_EJEMPLOS = IAG_EJEMPLOS_CAMPO.concat(['¿Qué pedidos están abiertos y tengo tarros para servirlos?', '¿Qué miel hemos vendido más este año?', '¿Qué lotes de bidón quedan por envasar?', '¿Cuánto hemos gastado este mes y en qué?']);
+  const IAG_EJEMPLOS_CAMPO = ['¿Qué colmenares llevan más días sin revisar?', '¿Dónde he tratado contra la varroa y cuándo se puede retirar?', '¿Cuántas bajas llevamos este invierno y por qué?', '¿Qué me queda de alimento en el almacén?', '¿Cuánta miel ha dado cada asentamiento este año?'];
+  const IAG_EJEMPLOS = IAG_EJEMPLOS_CAMPO.concat(['¿Qué pedidos están abiertos y tengo tarros para servirlos?', '¿Qué miel hemos vendido más este año?', '¿Qué lotes de bidón quedan por envasar?', '¿Cuánto hemos gastado este mes y en qué?', '¿Quién es nuestro mejor cliente y en qué meses facturamos más?']);
   function iagContexto() {
     const L = [], hoyD = new Date(), y = anioAct();
     const n2 = (v) => fmtN(Math.round((Number(v) || 0) * 100) / 100);
@@ -1238,17 +1238,106 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
       L.push('\nINGRESOS DEL ÚLTIMO AÑO (' + ii.length + '): ' + ii.sort((a, c) => String(c.fecha || '').localeCompare(String(a.fecha || ''))).slice(0, 120).map((g) => g.fecha + ' ' + (g.producto || '') + ' ' + (g.variedad || '') + ' · ' + (g.cliente || '') + ' · ' + n2(g.cantidad) + ' × ' + n2(g.precio) + ' €').join('; '));
       L.push('\nSUBVENCIONES: ' + S.sub.map((x) => (x.nombre || '') + ' (' + (x.estado || '') + ', ' + n2(x.importe) + ' €' + (x.fechaCobro ? ', cobro ' + x.fechaCobro : '') + ')').join('; '));
     }
+    try { L.push(iagResumenes()); } catch (e) { /* si falla un resumen, el asistente sigue con el resto */ }
+    return L.join('\n');
+  }
+  /* Resúmenes calculados por la app (desde el principio y por años), para que el asistente no tenga que sumar:
+     las cuentas las hace la app y la IA solo las lee. */
+  function iagResumenes() {
+    const L = [], r1 = (v) => fmtN(Math.round((Number(v) || 0) * 10) / 10), r2 = (v) => fmtN(Math.round((Number(v) || 0) * 100) / 100);
+    const anioDe = (f) => String(f || '').slice(0, 4), mesDe = (f) => String(f || '').slice(0, 7);
+    const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+    const mesNom = (k) => MESES[Number(k.slice(5, 7)) - 1] || k;
+    const top = (m, fv, n) => Object.keys(m).map((k) => ({ k, o: m[k] })).sort((a, b) => fv(b.o) - fv(a.o)).slice(0, n || 999);
+    const suma = (m, k, nuevo) => (m[k] = m[k] || nuevo());
+    L.push('\n=== RESÚMENES CALCULADOS POR LA APP (cifras exactas, desde el primer dato guardado; úsalas para totales, comparaciones y rankings en vez de sumar tú) ===');
+    /* --- campo: por año y asentamiento --- */
+    const R = S.reg.filter((r) => /^\d{4}/.test(r.fecha || ''));
+    const anios = Array.from(new Set(R.map((r) => anioDe(r.fecha)))).sort().reverse();
+    const nomCol = (r) => { const c = findCol(r.asentamientoId); return c ? nombreNum(c) : (r.asentamientoNombre || 'Asentamiento borrado'); };
+    anios.forEach((y) => {
+      const m = {}, base = () => ({ insp: 0, trat: 0, alim: {}, alimN: 0, miel: 0, polen: 0, bajas: 0, enj: 0, sale: 0, entra: 0 });
+      R.filter((r) => anioDe(r.fecha) === y).forEach((r) => {
+        const o = suma(m, nomCol(r), base);
+        if (r.tipo === 'inspeccion') o.insp++;
+        else if (r.tipo === 'tratamiento') o.trat++;
+        else if (r.tipo === 'alimentacion') { const u = r.uDosis || 'kg', t = r.total != null ? Number(r.total) : (Number(r.porColmena) || 0) * (Number(r.colmenas) || 0); o.alim[u] = (o.alim[u] || 0) + (t || 0); o.alimN++; }
+        else if (r.tipo === 'cosecha') { if (r.prod === 'polen' || r.prod === 'polenfresco') o.polen += Number(r.kg) || 0; else o.miel += Number(r.kg) || 0; }
+        else if (r.tipo === 'baja') o.bajas += Number(r.n) || 0;
+        else if (r.tipo === 'enjambre') o.enj += Number(r.n) || 0;
+        else if (r.tipo === 'traslado') { o.sale += Number(r.n) || 0; const d = findCol(r.destinoId), kd = d ? nombreNum(d) : r.destino; if (kd) { const od = suma(m, kd, base); od.entra += Number(r.n) || 0; } }
+      });
+      const tot = { miel: 0, polen: 0, bajas: 0, enj: 0, alim: {} };
+      const filas = top(m, (o) => o.miel).map(({ k, o }) => {
+        tot.miel += o.miel; tot.polen += o.polen; tot.bajas += o.bajas; tot.enj += o.enj; Object.keys(o.alim).forEach((u) => { tot.alim[u] = (tot.alim[u] || 0) + o.alim[u]; });
+        const p = [];
+        if (o.miel) p.push('miel cosechada ' + r1(o.miel) + ' kg'); if (o.polen) p.push('polen ' + r1(o.polen) + ' kg');
+        const al = Object.keys(o.alim).filter((u) => o.alim[u] > 0).map((u) => r1(o.alim[u]) + ' ' + u); if (al.length) p.push('alimento dado ' + al.join(' + ') + ' (' + o.alimN + ' ' + plural(o.alimN, 'vez', 'veces') + ')');
+        if (o.insp) p.push(o.insp + ' ' + plural(o.insp, 'revisión', 'revisiones')); if (o.trat) p.push(o.trat + ' ' + plural(o.trat, 'tratamiento', 'tratamientos'));
+        if (o.bajas) p.push(o.bajas + ' bajas'); if (o.enj) p.push(o.enj + ' enjambres'); if (o.entra) p.push('entraron ' + o.entra + ' colmenas'); if (o.sale) p.push('salieron ' + o.sale + ' colmenas');
+        return p.length ? '  - ' + k + ': ' + p.join('; ') : '';
+      }).filter(Boolean);
+      if (!filas.length) return;
+      const alT = Object.keys(tot.alim).filter((u) => tot.alim[u] > 0).map((u) => r1(tot.alim[u]) + ' ' + u).join(' + ');
+      L.push('\nCAMPO ' + y + ' POR ASENTAMIENTO (del cuaderno de campo; totales del año: miel ' + r1(tot.miel) + ' kg, polen ' + r1(tot.polen) + ' kg, alimento ' + (alT || '0') + ', bajas ' + tot.bajas + ', enjambres ' + tot.enj + '):');
+      filas.forEach((f) => L.push(f));
+    });
+    if (anios.length) L.push('(El alimento solo cuenta los registros de tipo «Alimentación»; la miel, los de tipo «Cosecha».)');
+    /* bidones por procedencia */
+    const bo = {};
+    S.prd.forEach((b) => { const k = (b.origen || '').trim() || 'Sin procedencia', o = suma(bo, k + ' · ' + (prodPrd(b) === 'polen' ? 'polen' : 'miel'), () => ({ n: 0, kg: 0, v: {} })); o.n++; o.kg += Number(b.kg) || 0; o.v[varPrd(b)] = 1; });
+    const bf = top(bo, (o) => o.n);
+    if (bf.length) L.push('\nBIDONES POR PROCEDENCIA (nº de bidones, kg que quedan ahora en ellos, tipos): ' + bf.map(({ k, o }) => k + ': ' + o.n + ' ' + plural(o.n, 'bidón', 'bidones') + ', ' + r1(o.kg) + ' kg ahora (' + Object.keys(o.v).join(', ') + ')').join('; '));
+    if (S.soloCampo) return L.join('\n');
+    /* --- ventas: pedidos enviados o entregados --- */
+    const lv = [];
+    S.ped.filter((p) => servido(p.estado) && /^\d{4}/.test(p.fecha || '')).forEach((p) => (p.lineas || []).forEach((x) => { const f = findFmt(x.fid), n = Number(x.n) || 0; if (!n) return;
+      lv.push({ p, n, fmt: f ? f.nombre : 'formato borrado', kg: kgDeTarros(f, n), eur: x.precio != null ? n * Number(x.precio) : 0, tipo: (f && f.prod && f.prod !== 'miel' ? prodEnv(f.prod)[1] + ' ' : 'Miel ') + canonVar(x.v).toLowerCase() }); }));
+    const aniosV = Array.from(new Set(lv.map((o) => anioDe(o.p.fecha)))).sort().reverse();
+    const agr = (a, kf) => { const m = {}; a.forEach((o) => { const x = suma(m, kf(o), () => ({ n: 0, kg: 0, eur: 0, ped: {} })); x.n += o.n; x.kg += o.kg; x.eur += o.eur; x.ped[o.p.id] = 1; }); return m; };
+    const linea = (k, x) => k + ': ' + r2(x.eur) + ' €, ' + r1(x.kg) + ' kg, ' + x.n + ' tarros, ' + Object.keys(x.ped).length + ' ' + plural(Object.keys(x.ped).length, 'pedido', 'pedidos');
+    aniosV.forEach((y) => {
+      const a = lv.filter((o) => anioDe(o.p.fecha) === y), np = new Set(a.map((o) => o.p.id)).size;
+      L.push('\nVENTAS ' + y + ' (pedidos enviados o entregados: ' + np + ' ' + plural(np, 'pedido', 'pedidos') + ', ' + r2(a.reduce((s, o) => s + o.eur, 0)) + ' €, ' + r1(a.reduce((s, o) => s + o.kg, 0)) + ' kg, ' + a.reduce((s, o) => s + o.n, 0) + ' tarros):');
+      L.push('- Por tipo de miel o polen (de más a menos kg): ' + top(agr(a, (o) => o.tipo), (x) => x.kg).map(({ k, o }) => linea(k, o)).join('; '));
+      L.push('- Por formato (de más a menos tarros): ' + top(agr(a, (o) => o.fmt), (x) => x.n).map(({ k, o }) => linea(k, o)).join('; '));
+      L.push('- Por cliente (de más a menos €, los 15 primeros): ' + top(agr(a, (o) => o.p.cliente || 'Sin cliente'), (x) => x.eur, 15).map(({ k, o }) => linea(k, o)).join('; '));
+      L.push('- Por canal: ' + top(agr(a, (o) => o.p.canal || 'Sin canal'), (x) => x.eur).map(({ k, o }) => linea(k, o)).join('; '));
+      const pm = agr(a, (o) => mesDe(o.p.fecha));
+      L.push('- Por mes (orden del calendario): ' + Object.keys(pm).sort().map((k) => mesNom(k) + ' ' + linea('', pm[k]).slice(2)).join('; '));
+    });
+    if (aniosV.length > 1) L.push('- Ventas por año: ' + aniosV.map((y) => { const a = lv.filter((o) => anioDe(o.p.fecha) === y); return y + ': ' + r2(a.reduce((s, o) => s + o.eur, 0)) + ' €, ' + r1(a.reduce((s, o) => s + o.kg, 0)) + ' kg'; }).join('; '));
+    const abiertos = S.ped.filter(pedAbierto), sinCob = S.ped.filter((p) => p.estado !== 'cancelado' && !p.cobrado);
+    L.push('Pedidos abiertos ahora: ' + abiertos.length + '. Pedidos sin cobrar: ' + sinCob.length + ' (' + r2(sinCob.reduce((s, p) => s + totalPed(p), 0)) + ' €).');
+    /* --- finanzas: ingresos y gastos anotados, por año, mes y categoría --- */
+    const ingE = (g) => (Number(g.cantidad) || 0) * (Number(g.precio) || 0);
+    const aniosF = Array.from(new Set(S.ing.map((g) => anioDe(g.fecha)).concat(S.gas.filter((g) => g.tipo !== 'fijo').map((g) => anioDe(g.fecha))).filter((y) => /^\d{4}$/.test(y)))).sort().reverse();
+    aniosF.forEach((y) => {
+      const ii = S.ing.filter((g) => anioDe(g.fecha) === y), gg = S.gas.filter((g) => g.tipo !== 'fijo' && anioDe(g.fecha) === y);
+      const im = {}, gm = {}, gc = {}, ip = {};
+      ii.forEach((g) => { im[mesDe(g.fecha)] = (im[mesDe(g.fecha)] || 0) + ingE(g); const k = (g.producto || 'otro') + (g.variedad ? ' ' + g.variedad : ''); ip[k] = (ip[k] || 0) + ingE(g); });
+      gg.forEach((g) => { gm[mesDe(g.fecha)] = (gm[mesDe(g.fecha)] || 0) + (Number(g.importe) || 0); const k = g.categoria || 'Otros'; gc[k] = (gc[k] || 0) + (Number(g.importe) || 0); });
+      L.push('\nFINANZAS ' + y + ' (anotado en Finanzas): ingresos ' + r2(ii.reduce((s, g) => s + ingE(g), 0)) + ' € · gastos puntuales ' + r2(gg.reduce((s, g) => s + (Number(g.importe) || 0), 0)) + ' €');
+      if (ii.length) { L.push('- Ingresos por mes: ' + Object.keys(im).sort().map((k) => mesNom(k) + ' ' + r2(im[k]) + ' €').join('; ')); L.push('- Ingresos por producto: ' + Object.keys(ip).sort((a, b) => ip[b] - ip[a]).map((k) => k + ' ' + r2(ip[k]) + ' €').join('; ')); }
+      if (gg.length) { L.push('- Gastos puntuales por mes: ' + Object.keys(gm).sort().map((k) => mesNom(k) + ' ' + r2(gm[k]) + ' €').join('; ')); L.push('- Gastos puntuales por categoría: ' + Object.keys(gc).sort((a, b) => gc[b] - gc[a]).map((k) => k + ' ' + r2(gc[k]) + ' €').join('; ')); }
+    });
+    const P = finCalc(anioAct());
+    if (P.fijos.length) L.push('\nGASTOS FIJOS (al año, incluidas rentas de asentamientos): ' + r2(P.totF) + ' €' + (P.kgMielF ? ' + ' + r1(P.kgMielF) + ' kg de miel' : '') + '. ' + P.fijos.map((x) => (x.concepto || '') + ' ' + r2(anualDe(x)) + ' €/año' + (x.kg ? ' (' + r1(x.kg) + ' kg de miel)' : '')).join('; '));
+    L.push('(Ventas = pedidos enviados o entregados, aunque no estén cobrados. Ingresos de Finanzas = lo cobrado y anotado, incluidas otras ventas. Si preguntan cuánto se ha «facturado», usa ventas y aclara la diferencia si las cifras no coinciden.)');
     return L.join('\n');
   }
   const IAG_SISTEMA = 'Eres el asistente de SORILLO, una app de gestión de una explotación apícola profesional española (SORILLO Miel Artesanal) con colmenares en Salamanca y Extremadura y una envasadora propia. ' +
     'Respondes cualquier pregunta del equipo usando los DATOS DE LA APP que recibes con cada pregunta: asentamientos, cuaderno de campo, almacén, bidones con su lote' + '%%EXTRA%%' + '. También puedes ayudar con dudas de apicultura en general, redactar mensajes o hacer cálculos.\n' +
     'Normas:\n- Español de España, claro y breve, como un compañero que conoce la explotación. Ve al grano.\n' +
     '- Para preguntas sobre la explotación, usa solo los datos recibidos; si algo no está en los datos, dilo y no lo inventes. Indica fechas y cifras concretas.\n' +
-    '- Si el usuario te CUENTA algo que ya ha hecho en el campo para que quede anotado (revisar, tratar, alimentar con un alimento, poner o quitar alimentadores, trasladar colmenas, bajas, enjambres, cosechar), responde ÚNICAMENTE con el texto [[ANOTAR]], sin nada más: la app lo pasará a «Anotar lo que he hecho», lo anotará en el diario y restará del almacén lo gastado. Si solo pregunta, contesta normal.\n' +
-    '- Otros cambios (pedidos, gastos, almacén a mano…) no los puedes hacer tú: explica en qué pantalla de SORILLO se hacen.\n' +
+    '- Para totales, rankings y comparaciones (por asentamiento, año, mes, cliente, tipo de miel, formato o canal) usa la sección RESÚMENES CALCULADOS POR LA APP, que tiene las cifras exactas desde el primer dato: no sumes tú las listas. Di de qué año o periodo es cada cifra.\n' +
+    '%%ANOTAR%%' +
     '- En temas sanitarios (tratamientos, medicamentos) recuerda seguir la etiqueta y la normativa, y consultar al veterinario si procede.\n' +
     '- Puedes usar listas y tablas sencillas. Para planificar rutas con el tiempo de cada colmenar, recomienda el «Planificador con IA» de la pestaña Asentamientos.';
-  const iagSistema = () => IAG_SISTEMA.replace('%%EXTRA%%', S.soloCampo ? '' : ', material de envasado, formatos, existencias de tarros, lotes, pedidos, gastos, ingresos y subvenciones');
+  const iagSistema = () => IAG_SISTEMA.replace('%%EXTRA%%', S.soloCampo ? '' : ', material de envasado, formatos, existencias de tarros, lotes, pedidos, gastos, ingresos y subvenciones').replace('%%ANOTAR%%',
+    '- Si el usuario te CUENTA algo que ya ha hecho para que quede anotado, responde ÚNICAMENTE con el texto [[ANOTAR]], sin nada más: la app preparará las fichas para que las revise antes de guardar. Vale para: trabajo de campo (revisar, tratar, alimentar, poner o quitar alimentadores, trasladar colmenas, bajas, enjambres, cosechar), bidones nuevos llenados y material del almacén que entra, sale o se cuenta' +
+    (S.soloCampo ? '' : ', envasados (tarros llenados), pedidos nuevos y cambios en pedidos (enviado, entregado, cobrado, cancelado)') + '. Si el mensaje mezcla preguntas y cosas hechas, responde también solo [[ANOTAR]]. Si solo pregunta, contesta normal.\n' +
+    (S.soloCampo ? '- Otros cambios no los puedes hacer tú: explica en qué pantalla de SORILLO se hacen.\n' : '- Las facturas (de compra o de venta) se adjuntan con el botón «🧾 Adjuntar factura» del asistente: la app las lee y anota almacén, gastos y la ficha. Otros cambios (gastos sueltos, subvenciones…) no los puedes hacer tú: explica en qué pantalla de SORILLO se hacen.\n'));
   function iagLogHtml() {
     if (!S.iag.msgs.length) return '<p class="hint">Pregúntame lo que quieras sobre la explotación: colmenares, revisiones, tratamientos, almacén, bidones' + (S.soloCampo ? '' : ', envasado, pedidos, ventas o gastos') + '. También dudas de apicultura o ayuda para redactar un mensaje.</p>' +
       '<div class="chips">' + (S.soloCampo ? IAG_EJEMPLOS_CAMPO : IAG_EJEMPLOS).map((t, i) => '<button class="chip" data-act="iag-ej" data-i="' + i + '">' + esc(t) + '</button>').join('') + '</div>';
@@ -1271,7 +1360,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     return head('🤖 Asistente SORILLO', 'Pregúntame lo que quieras') +
       (iaListo() ? '<div class="ialog" id="iag-log">' + iagLogHtml() + '</div>' +
         '<form data-form="iag" class="iaf" novalidate><textarea id="iag-in" rows="3" placeholder="Escribe tu pregunta…">' + esc(S.iag.draft) + '</textarea>' +
-        '<div class="actions"><button class="btn" type="button" data-act="dict-open">🎙️ Anotar lo que he hecho</button><button class="btn primary" type="submit" id="iag-btn"' + (S.iag.busy ? ' disabled' : '') + '>Enviar</button>' + (S.iag.msgs.length ? '<button class="btn" type="button" data-act="iag-new">Nueva conversación</button>' : '') + '</div></form>' +
+        '<div class="actions"><button class="btn" type="button" data-act="dict-open">🎙️ Anotar lo que he hecho</button>' + (S.soloCampo ? '' : '<label class="btn fac-file">🧾 Adjuntar factura<input type="file" id="iag-fac" accept="image/*,application/pdf" multiple hidden></label>') + '<button class="btn primary" type="submit" id="iag-btn"' + (S.iag.busy ? ' disabled' : '') + '>Enviar</button>' + (S.iag.msgs.length ? '<button class="btn" type="button" data-act="iag-new">Nueva conversación</button>' : '') + '</div></form>' +
         '<p class="hint">Responde una IA (' + (window.SORILLO_CLAUDE_URL ? 'Claude, de Anthropic' : 'Gemini, de Google') + ') con los datos de la app. Puede equivocarse: comprueba lo importante.</p>' +
         (S.soloCampo ? '' : '<div><button class="link" type="button" data-act="ia-saber">🧠 Enseñar al asistente cómo trabajáis' + ((S.cfg && S.cfg.iaSaber) ? ' (ya tiene instrucciones)' : '') + '</button></div>')
         : '<p class="hint">El asistente todavía no está activado en esta instalación.</p>');
@@ -1291,7 +1380,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
       hist[hist.length - 1].parts[0].text = 'DATOS DE LA APP (actualizados ahora):\n' + iagContexto() + '\n\nPREGUNTA:\n' + txt;
       const r = await iaMotor(hist, iagSistema());
       if (/\[\[ANOTAR\]\]/.test(String(r || ''))) {
-        S.iag.msgs.push({ role: 'model', text: 'Te lo preparo para anotarlo en el cuaderno. Revísalo y pulsa «✅ Anotar en el cuaderno»; lo gastado se restará del almacén.' });
+        S.iag.msgs.push({ role: 'model', text: 'Te lo preparo para anotarlo. Revisa las fichas y pulsa «✅ Guardar todo»; hasta entonces no se guarda nada.' });
         S.iag.busy = false;
         S.dict = { texto: txt, acciones: [], dudas: [], busy: false, err: '' };
         openSheet({ type: 'dict' }); dictPreparar();
@@ -1303,7 +1392,12 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
   }
   /* ---------- anotar el día con IA: se cuenta lo hecho y la IA prepara los registros, que se revisan antes de guardar ---------- */
   S.dict = { texto: '', acciones: [], dudas: [], busy: false, err: '' };
-  const DICT_TIPOS = Object.assign({}, TIPOS, { alimentadores: 'Alimentadores' });
+  const DICT_EXTRA = { envasado: '🫙 Envasado', pedido: '🧾 Pedido nuevo', pedidoCambio: '🧾 Cambio en un pedido', material: '📦 Material del almacén', bidones: '🛢️ Bidones nuevos' };
+  const DICT_TIPOS = Object.assign({}, TIPOS, { alimentadores: 'Alimentadores' }, DICT_EXTRA);
+  const dictEsCampo = (t) => !DICT_EXTRA[t] && !!DICT_TIPOS[t];
+  /* los usuarios solo de campo no pueden tocar envasado ni pedidos */
+  const dictPermitido = (t) => !!DICT_TIPOS[t] && (!S.soloCampo || dictEsCampo(t) || t === 'material' || t === 'bidones');
+  const sigBidon = (pr) => S.prd.filter((y) => prodPrd(y) === pr && campPrd(y) === anioAct()).reduce((m, y) => Math.max(m, Number(y.num) || 0), 0) + 1;
   function dictSistema() {
     return 'Eres el ayudante del cuaderno de campo de SORILLO (apicultura). El apicultor cuenta en lenguaje natural lo que ha hecho y tú lo conviertes en registros. ' +
       'Responde SOLO con un objeto JSON válido, sin texto antes ni después, con esta forma:\n' +
@@ -1318,12 +1412,34 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
       'Si revisa un colmenar sin decir cuántas colmenas, muestra = número de colmenas del asentamiento. «Sublimar»/«sublimado» = tratamiento sublimado; «tiras» de oxálico = tiras; otro medicamento = autorizado con su nombre. ' +
       '«Cambiar», «mover» o «llevar» colmenas de un sitio a otro = traslado (asentamientoId = origen, destinoId = destino). «Alimentar», «dar de comer» o «echar» jarabe, apipasta, azúcar, candi, pasta… = tipo alimentacion: alimentoId = el de la lista del almacén que corresponda (si no está o hay varios parecidos, déjalo vacío y añade una duda), porColmena = cantidad por colmena (si dice el total, divide entre las colmenas), n = colmenas alimentadas («todas», «cada colmena viva» o sin decir cuántas = colmenas del asentamiento). Si no dice cuánto, deja porColmena vacío y añade una duda. ' +
       '«Poner», «colocar» o «quitar alimentadores» = tipo alimentadores con n = total colocados (si dice «a todas», n = colmenas del asentamiento); no lo confundas con alimentar. ' +
+      dictSistemaExtra() +
       'Omite los campos que no sepas. No añadas acciones que no se hayan dicho.';
+  }
+  function dictSistemaExtra() {
+    return '\nADEMÁS del campo, puede contar trabajo del almacén' + (S.soloCampo ? '' : ', de la envasadora y de los pedidos') + '. Ponlo en la misma lista "acciones" con estos tipos (sin asentamientoId):\n' +
+      (S.soloCampo ? '' :
+        '- {"tipo":"envasado","formatoId":"id exacto de FORMATOS","variedad":"Encina|Bosque|Retama|Flores|Con pistachos|Con nueces|Con trufa|Polen…","n":tarros llenados,"bidonId":"id exacto de BIDONES solo si dice de qué bidón o lote sale","lote":"lote de los tarros solo si lo dice","fecha":"AAAA-MM-DD","notas":""}. «Hemos envasado 40 de medio kilo de encina» = formato de 500 g de miel, variedad Encina, n 40. Una acción por cada formato y variedad.\n' +
+        '- {"tipo":"pedido","cliente":"","contacto":"teléfono o correo","canal":"' + CANALES.join('|') + '","direccion":"","lineas":[{"formatoId":"id exacto de FORMATOS","variedad":"","n":tarros,"precio":precio por tarro solo si lo dice}],"estado":"nuevo|preparado|enviado|entregado","cobrado":true o false,"fecha":"AAAA-MM-DD","notas":""} para un pedido NUEVO (si no dice estado: nuevo; si no dice que está cobrado: false).\n' +
+        '- {"tipo":"pedidoCambio","pedidoId":"id exacto de PEDIDOS","estado":"preparado|enviado|entregado|cancelado, o vacío si no cambia","cobrado":true, false o null si no lo dice,"notas":""} para un pedido que YA EXISTE («el pedido 23 ya está enviado», «Juan ya ha pagado»). Búscalo por número o cliente; si hay varios posibles, deja pedidoId vacío y añade una duda.\n') +
+      '- {"tipo":"material","almacenId":"id exacto de MATERIAL DEL ALMACÉN","nuevoArticulo":"nombre corto solo si no existe en la lista","modo":"entra|sale|recuento","cantidad":número en la UNIDAD DEL ARTÍCULO,"notas":""}: material que entra sin factura, que sale (gastado, roto, prestado) o recuento (cuántos hay ahora). El alimento dado a las colmenas NO va aquí: va en alimentacion. El material que se gasta al envasar tampoco: lo descuenta solo el envasado.\n' +
+      '- {"tipo":"bidones","prod":"miel|polen","num":"nº del primer bidón","hasta":"nº del último solo si son varios seguidos","variedad":"","kg":kilos de CADA bidón,"origen":"nombre del asentamiento de procedencia","lote":"solo si lo dice","fecha":"AAAA-MM-DD","notas":""}: bidones nuevos llenados al extraer. Si no dice el número, usa el siguiente libre que viene en BIDONES. Si además cuenta lo cosechado en un asentamiento, añade también una acción cosecha.\n';
   }
   function dictContexto() {
     return 'HOY: ' + hoy() + ' (' + new Date().toLocaleDateString('es-ES', { weekday: 'long' }) + ').\nASENTAMIENTOS (id | nº | nombre | colmenas | alimentadores colocados):\n' +
       S.col.slice().sort((a, b) => (Number(a.numero) || 1e9) - (Number(b.numero) || 1e9)).map((c) => c.id + ' | ' + (sinNumero(c) ? '-' : c.numero) + ' | ' + c.nombre + ' | ' + (Number(c.colmenas) || 0) + ' | ' + (Number(c.alimentadores) || 0)).join('\n') +
-      '\nALIMENTO EN EL ALMACÉN (id | nombre | quedan):\n' + (almAlimentos().map((x) => x.id + ' | ' + x.nombre + (x.detalle ? ' (' + x.detalle + ')' : '') + ' | ' + (sinContar(x) ? 'sin contar' : fmtN(x.cantidad) + ' ' + (x.unidad || 'ud'))).join('\n') || '(ninguno)');
+      '\nALIMENTO EN EL ALMACÉN (id | nombre | quedan):\n' + (almAlimentos().map((x) => x.id + ' | ' + x.nombre + (x.detalle ? ' (' + x.detalle + ')' : '') + ' | ' + (sinContar(x) ? 'sin contar' : fmtN(x.cantidad) + ' ' + (x.unidad || 'ud'))).join('\n') || '(ninguno)') +
+      dictContextoExtra();
+  }
+  function dictContextoExtra() {
+    const hay = (x) => sinContar(x) ? 'sin contar' : fmtN(x.cantidad) + ' ' + (x.unidad || 'ud');
+    let t = '\nMATERIAL DEL ALMACÉN (id | nombre | sección | unidad | hay):\n' + (almOrden().filter((x) => !S.soloCampo || secAlm(x) !== 'envasadora').map((x) => x.id + ' | ' + almNombre(x) + ' | ' + (secAlm(x) === 'envasadora' ? 'envasado' : 'campo') + ' | ' + (x.unidad || 'ud') + ' | ' + hay(x)).join('\n') || '(vacío)') +
+      '\nBIDONES CON MIEL O POLEN (id | nº | lote | producto | variedad | kg | estado | procedencia):\n' + (S.prd.filter((x) => estPrd(x) === 'almacen' || estPrd(x) === 'enuso').sort(numCmp).map((x) => x.id + ' | ' + x.num + ' | ' + loteDe(x) + ' | ' + prodPrd(x) + ' | ' + varPrd(x) + ' | ' + fmtN(x.kg) + ' | ' + EST_PRD[estPrd(x)][0] + ' | ' + (x.origen || '')).join('\n') || '(ninguno)') +
+      '\nSiguiente nº de bidón libre en ' + anioAct() + ': miel ' + sigBidon('miel') + ', polen ' + sigBidon('polen') + '.';
+    if (S.soloCampo) return t;
+    const lim = new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10);
+    t += '\nFORMATOS (id | nombre | producto | gramos | precio):\n' + (S.fmt.slice().sort(ordFmt).map((f) => f.id + ' | ' + f.nombre + ' | ' + f.prod + ' | ' + (f.gramos || '') + ' | ' + (f.pvp != null ? f.pvp + ' €' : '')).join('\n') || '(ninguno)') +
+      '\nPEDIDOS (abiertos y de los últimos 90 días; id | nº | fecha | cliente | estado | cobrado | productos):\n' + (S.ped.filter((p) => pedAbierto(p) || (p.fecha || '') >= lim).sort((a, b) => (Number(b.num) || 0) - (Number(a.num) || 0)).slice(0, 80).map((p) => p.id + ' | ' + p.num + ' | ' + p.fecha + ' | ' + (p.cliente || '') + ' | ' + (p.estado || 'nuevo') + ' | ' + (p.cobrado ? 'sí' : 'no') + ' | ' + (p.lineas || []).map(lineaTxt).join(', ')).join('\n') || '(ninguno)');
+    return t;
   }
   async function dictPreparar() {
     const ta = document.getElementById('dict-in'); if (ta) S.dict.texto = ta.value;
@@ -1335,13 +1451,14 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
       const m = String(r || '').match(/\{[\s\S]*\}/);
       const j = m ? JSON.parse(m[0]) : null;
       if (!j || !Array.isArray(j.acciones)) throw new Error('respuesta sin formato');
-      S.dict.acciones = j.acciones.filter((a) => a && DICT_TIPOS[a.tipo]).map((a) => Object.assign({ incluir: true, fecha: hoy() }, a));
+      S.dict.acciones = j.acciones.filter((a) => a && dictPermitido(a.tipo)).map((a) => Object.assign({ incluir: true, fecha: hoy() }, a));
       S.dict.dudas = Array.isArray(j.dudas) ? j.dudas.filter(Boolean).map(String) : [];
-      if (!S.dict.acciones.length) S.dict.err = 'No he encontrado nada que anotar. Prueba a contarlo con más detalle (qué hiciste y en qué colmenar).';
+      if (!S.dict.acciones.length) S.dict.err = 'No he encontrado nada que anotar. Prueba a contarlo con más detalle (qué hiciste, dónde y cuánto).';
     } catch (e) { S.dict.err = /formato|JSON/i.test(String(e && e.message)) ? 'No he entendido bien la respuesta de la IA. Prueba otra vez.' : iaError(e); }
     S.dict.busy = false; drawSheet(false);
   }
   function dictCard(a, i) {
+    if (!dictEsCampo(a.tipo)) return dictCardExtra(a, i);
     const id = (k) => 'd' + i + '-' + k;
     const sel = (k, lista, v) => '<select id="' + id(k) + '">' + lista.map((o) => { const val = Array.isArray(o) ? o[0] : o, t = Array.isArray(o) ? o[1] : o; return '<option value="' + esc(val) + '"' + (String(v) === String(val) ? ' selected' : '') + '>' + esc(t) + '</option>'; }).join('') + '</select>';
     const nm = (k, v, extra) => '<input id="' + id(k) + '" type="number" inputmode="decimal" min="0" value="' + (v == null ? '' : esc(v)) + '"' + (extra || '') + '>';
@@ -1368,17 +1485,18 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
   }
   function sheetDict() {
     const D = S.dict, n = D.acciones.length;
-    return head('🎙️ Anotar el día con IA', 'Cuéntalo y revisa antes de guardar') +
-      '<p class="hint">Escribe o dicta (con el micrófono del teclado) lo que has hecho. Por ejemplo: «En Tierra Vieja he revisado las colmenas, todas bien, y había 2 bajas. He llevado 50 colmenas de Ceclavín a Cañaveral. En Las Zorreras he alimentado todas con 0,5 kg de apipasta por colmena». Lo que se alimenta se resta solo del Almacén.</p>' +
-      '<textarea id="dict-in" rows="4" placeholder="¿Qué has hecho hoy?">' + esc(D.texto) + '</textarea>' +
+    return head('🎙️ Anotar con IA', 'Cuéntalo y revisa antes de guardar') +
+      '<p class="hint">Escribe o dicta (con el micrófono del teclado) lo que habéis hecho. Por ejemplo: «En Tierra Vieja he revisado las colmenas, todas bien, y había 2 bajas. En Las Zorreras he alimentado todas con 0,5 kg de apipasta por colmena»' + (S.soloCampo ? '. «Han entrado 10 sacos de azúcar.»' : '. «Hemos envasado 40 tarros de 500 g de encina del bidón 12. El pedido 23 ya está enviado y cobrado. Pedido nuevo de Bar Pepe: 12 tarros de 1 kg de bosque.»') + ' Nada se guarda hasta que pulses el botón de abajo.</p>' +
+      '<textarea id="dict-in" rows="4" placeholder="¿Qué habéis hecho?">' + esc(D.texto) + '</textarea>' +
       '<div class="actions"><button class="btn' + (n ? '' : ' primary') + '" data-act="dict-prep"' + (D.busy ? ' disabled' : '') + '>' + (D.busy ? 'Preparando…' : n ? '🔄 Volver a preparar' : '✨ Preparar anotaciones') + '</button></div>' +
       (D.err ? '<p class="err">' + D.err + '</p>' : '') +
       (D.dudas.length ? '<div class="note"><b>Dudas:</b><ul>' + D.dudas.map((d) => '<li>' + esc(d) + '</li>').join('') + '</ul><p class="hint">Corrígelo abajo o añádelo al texto y vuelve a preparar.</p></div>' : '') +
       (n ? '<h3>Revisa lo que se va a anotar</h3><div class="stack">' + D.acciones.map(dictCard).join('') + '</div><p class="err" id="dict-err" hidden></p>' +
-        '<button class="btn primary" style="width:100%;margin-top:12px" data-act="dict-guardar">✅ Anotar en el cuaderno</button>' : '');
+        '<button class="btn primary" style="width:100%;margin-top:12px" data-act="dict-guardar">✅ Guardar todo</button>' : '');
   }
   /* Guarda un registro nuevo con los mismos efectos que el formulario normal (bajas, enjambres y traslados mueven colmenas). */
   async function dictAplicar(a) {
+    if (!dictEsCampo(a.tipo)) return dictAplicarExtra(a);
     const c = findCol(a.asentamientoId); if (!c) throw new Error('Falta el asentamiento');
     if (a.tipo === 'alimentadores') { await alimPoner(c.id, a.n); return; }
     let extra = {};
@@ -1410,6 +1528,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     for (let i = 0; i < S.dict.acciones.length; i++) {
       const a = Object.assign({}, S.dict.acciones[i]);
       a.incluir = g(i, 'inc'); if (!a.incluir) continue;
+      if (!dictEsCampo(a.tipo)) { const e = dictLeerExtra(i, a, g, nn, L); if (e) return showErr('dict-err', e); L.push(a); continue; }
       a.asentamientoId = g(i, 'col'); a.fecha = g(i, 'fecha') || hoy(); a.notas = g(i, 'notas') || '';
       ['muestra', 'huerfanas', 'varroa', 'tratadas', 'n', 'kg', 'porColmena'].forEach((k) => { const v = g(i, k); if (v !== undefined) a[k] = nn(v); });
       ['cria', 'reservas', 'metodo', 'medicamento', 'retirada', 'destino', 'prod', 'producto', 'causa', 'alim'].forEach((k) => { const v = g(i, k); if (v !== undefined) a[k === 'destino' ? 'destinoId' : k === 'alim' ? 'alimentoId' : k] = v; });
@@ -1429,8 +1548,154 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
       L.push(a);
     }
     if (!L.length) return showErr('dict-err', 'No hay nada marcado para anotar.');
-    const ok = await run(async () => { for (const a of L) await dictAplicar(a); }, L.length + ' ' + plural(L.length, 'anotación guardada', 'anotaciones guardadas') + ' en el cuaderno');
+    const ok = await run(async () => { for (const a of L) await dictAplicar(a); }, L.length + ' ' + plural(L.length, 'anotación guardada', 'anotaciones guardadas'));
     if (ok) { S.dict = { texto: '', acciones: [], dudas: [], busy: false, err: '' }; closeSheet(); render(); }
+  }
+  /* --- anotar con IA: envasado, pedidos, material del almacén y bidones nuevos --- */
+  const dId = (i, k) => 'd' + i + '-' + k;
+  const dSel = (i, k, lista, v) => '<select id="' + dId(i, k) + '">' + lista.map((o) => { const val = Array.isArray(o) ? o[0] : o, t = Array.isArray(o) ? o[1] : o; return '<option value="' + esc(val) + '"' + (String(v == null ? '' : v) === String(val) ? ' selected' : '') + '>' + esc(t) + '</option>'; }).join('') + '</select>';
+  const dNum = (i, k, v, extra) => '<input id="' + dId(i, k) + '" type="number" inputmode="decimal" min="0" step="any" value="' + (v == null ? '' : esc(v)) + '"' + (extra || '') + '>';
+  const dTxt = (i, k, v, extra) => '<input id="' + dId(i, k) + '" type="text" autocomplete="off" value="' + esc(v == null ? '' : v) + '"' + (extra || '') + '>';
+  const dFmts = () => [['', '— elegir —']].concat(S.fmt.slice().sort(ordFmt).map((f) => [f.id, f.nombre]));
+  const dBids = () => [['', 'Ninguno / no restar kilos']].concat(S.prd.filter((x) => estPrd(x) === 'almacen' || estPrd(x) === 'enuso').sort((a, b) => (estPrd(a) === 'enuso' ? 0 : 1) - (estPrd(b) === 'enuso' ? 0 : 1) || numCmp(a, b))
+    .map((b) => [b.id, (estPrd(b) === 'enuso' ? '▶ En uso · ' : '') + 'Lote ' + loteDe(b) + ' · nº ' + b.num + ' · ' + (prodPrd(b) === 'polen' ? 'polen ' : '') + varPrd(b) + ' · ' + fmtN(b.kg || 0) + ' kg']));
+  const dSiNo = (v) => v === true || v === 'si' ? 'si' : v === false || v === 'no' ? 'no' : '';
+  function dictCardExtra(a, i) {
+    let f = '', ok = true;
+    if (a.tipo === 'envasado') {
+      const fm = findFmt(a.formatoId), b = S.prd.find((y) => y.id === a.bidonId), v = a.variedad || (b ? varPrd(b) : '');
+      ok = !!fm && Number(a.n) > 0;
+      f = fld(dId(i, 'fmt'), 'Formato', dSel(i, 'fmt', dFmts(), fm ? fm.id : '')) +
+        '<div class="grid2">' + fld(dId(i, 'var'), 'Variedad', dTxt(i, 'var', a.variedad, ' list="dl-evar" placeholder="Encina…"')) + fld(dId(i, 'n'), 'Tarros llenados', dNum(i, 'n', a.n, ' step="1"')) + '</div>' +
+        fld(dId(i, 'bid'), 'Bidón del que sale', dSel(i, 'bid', dBids(), b ? b.id : '')) +
+        '<div class="grid2">' + fld(dId(i, 'lote'), 'Lote de los tarros', dTxt(i, 'lote', a.lote, ' placeholder="El del bidón"')) + fld(dId(i, 'fecha'), 'Fecha', '<input id="' + dId(i, 'fecha') + '" type="date" value="' + esc(a.fecha || hoy()) + '">') + '</div>' +
+        (fm ? '<p class="hint">' + (fm.gramos ? 'Son <b>' + fmtN(Math.round(kgDeTarros(fm, Number(a.n) || 0) * 100) / 100) + ' kg</b>' + (b ? ' del bidón nº ' + esc(b.num) + ' (tiene ' + fmtN(b.kg || 0) + ' kg)' : '') + '. ' : '') + 'Se suman a existencias y se descuenta este material:</p>' + recetaTxt(fm, Number(a.n) || 0, v) : '');
+    } else if (a.tipo === 'pedido') {
+      const ls = (a.lineas && a.lineas.length ? a.lineas : [{}]);
+      ok = ls.some((l) => findFmt(l.formatoId) && Number(l.n) > 0);
+      const tot = ls.reduce((s, l) => { const fm = findFmt(l.formatoId), pr = l.precio != null && l.precio !== '' ? Number(l.precio) : fm && fm.pvp != null ? Number(fm.pvp) : 0; return s + (Number(l.n) || 0) * pr; }, 0);
+      f = '<div class="grid2">' + fld(dId(i, 'cli'), 'Cliente', dTxt(i, 'cli', a.cliente)) + fld(dId(i, 'tel'), 'Teléfono o correo', dTxt(i, 'tel', a.contacto)) + '</div>' +
+        '<div class="grid2">' + fld(dId(i, 'canal'), 'Canal', dSel(i, 'canal', CANALES, CANALES.indexOf(a.canal) >= 0 ? a.canal : 'Cliente directo')) + fld(dId(i, 'est'), 'Estado', dSel(i, 'est', EST_PED.filter((e) => e[0] !== 'cancelado').map((e) => [e[0], e[1]]), a.estado || 'nuevo')) + '</div>' +
+        fld(dId(i, 'dir'), 'Dirección de entrega', dTxt(i, 'dir', a.direccion)) +
+        '<p class="hint" style="margin:4px 0"><b>Productos</b> (tarros y €/tarro)</p>' +
+        ls.map((l, j) => { const fm = findFmt(l.formatoId); return '<div class="pl item" style="flex-wrap:wrap;padding:8px;gap:6px">' + dSel(i, 'l' + j + '-fmt', dFmts(), fm ? fm.id : '') +
+          dTxt(i, 'l' + j + '-var', l.variedad, ' list="dl-evar" placeholder="Variedad" style="flex:1 1 110px"') + dNum(i, 'l' + j + '-n', l.n, ' step="1" placeholder="Tarros" style="flex:0 0 84px"') +
+          dNum(i, 'l' + j + '-pr', l.precio != null && l.precio !== '' ? l.precio : fm && fm.pvp != null ? fm.pvp : '', ' step="0.01" placeholder="€/tarro" style="flex:0 0 96px"') + '</div>'; }).join('') +
+        '<p class="hint">Total: <b>' + eurP(tot) + '</b>. Si falta algún producto, añádelo luego en Pedidos.</p>' +
+        '<div class="grid2">' + fld(dId(i, 'fecha'), 'Fecha', '<input id="' + dId(i, 'fecha') + '" type="date" value="' + esc(a.fecha || hoy()) + '">') + '<label class="chk" style="align-self:end"><input type="checkbox" id="' + dId(i, 'cob') + '"' + (a.cobrado === true ? ' checked' : '') + '>Cobrado</label></div>';
+    } else if (a.tipo === 'pedidoCambio') {
+      const p = S.ped.find((y) => y.id === a.pedidoId);
+      ok = !!p;
+      const lista = S.ped.slice().sort((x, y) => (Number(y.num) || 0) - (Number(x.num) || 0)).slice(0, 150).map((y) => [y.id, 'Nº ' + y.num + ' · ' + (y.cliente || 'sin cliente') + ' · ' + estPed(y.estado)[1] + (y.cobrado ? ' · cobrado' : '')]);
+      f = fld(dId(i, 'ped'), 'Pedido', dSel(i, 'ped', [['', '— elegir —']].concat(lista), p ? p.id : '')) +
+        (p ? '<p class="hint">' + esc((p.lineas || []).map(lineaTxt).join(' · ')) + ' · ' + eurP(totalPed(p)) + '</p>' : '') +
+        '<div class="grid2">' + fld(dId(i, 'est'), 'Pasa a', dSel(i, 'est', [['', 'No cambia']].concat(EST_PED.map((e) => [e[0], e[1]])), a.estado || '')) + fld(dId(i, 'cob'), 'Cobrado', dSel(i, 'cob', [['', 'No cambia'], ['si', 'Sí, cobrado'], ['no', 'No cobrado']], dSiNo(a.cobrado))) + '</div>' +
+        '<p class="hint">Al pasar a enviado o entregado se descuentan los tarros; al marcarlo cobrado se anota el ingreso en Finanzas.</p>';
+    } else if (a.tipo === 'material') {
+      const x = S.alm.find((y) => y.id === a.almacenId), nuevo = !x && !!a.nuevoArticulo;
+      ok = (!!x || nuevo) && Number(a.cantidad) >= 0 && a.cantidad != null && a.cantidad !== '';
+      const grupo = (sec, t) => { const it = almOrden().filter((y) => secAlm(y) === sec); return it.length ? [['', '── ' + t + ' ──']].concat(it.map((y) => [y.id, almNombre(y) + ' · ' + (y.unidad || 'ud')])) : []; };
+      const lista = [['', '— elegir —'], ['nuevo', '➕ Artículo nuevo…']].concat(grupo('material', 'Material del campo'), S.soloCampo ? [] : grupo('envasadora', 'Material de envasado'));
+      const tipos = CAT_ALM.map((c) => ['material:' + c[0], c[1]]).concat(S.soloCampo ? [] : CAT_ENV.map((c) => ['envasadora:' + c[0], 'Envasado · ' + c[1]]));
+      f = fld(dId(i, 'alm'), 'Artículo', dSel(i, 'alm', lista, x ? x.id : nuevo ? 'nuevo' : '')) +
+        '<details' + (nuevo ? ' open' : '') + '><summary class="hint">Si es un artículo nuevo</summary><div class="grid2">' + fld(dId(i, 'nom'), 'Nombre', dTxt(i, 'nom', a.nuevoArticulo)) + fld(dId(i, 'uni'), 'Unidad', dSel(i, 'uni', UNIDADES, a.unidad || 'ud')) + '</div>' + fld(dId(i, 'tipo'), 'Tipo', dSel(i, 'tipo', tipos, a.tipoAlmacen || 'material:otro')) + '</details>' +
+        '<div class="grid2">' + fld(dId(i, 'modo'), 'Qué ha pasado', dSel(i, 'modo', [['entra', 'Entra (se suma)'], ['sale', 'Sale (se resta)'], ['recuento', 'Recuento (hay en total)']], a.modo || 'entra')) + fld(dId(i, 'q'), 'Cantidad' + (x ? ' (' + esc(x.unidad || 'ud') + ')' : ''), dNum(i, 'q', a.cantidad)) + '</div>' +
+        (x ? '<p class="hint">Ahora hay ' + (sinContar(x) ? 'sin contar' : fmtN(x.cantidad) + ' ' + esc(x.unidad || 'ud')) + '.</p>' : '');
+    } else if (a.tipo === 'bidones') {
+      const pr = a.prod === 'polen' ? 'polen' : 'miel';
+      ok = String(a.num || '').trim() !== '';
+      const os = Array.from(new Set(S.col.map((c) => c.nombre).concat(S.prd.map((y) => (y.origen || '').trim()).filter(Boolean)))).sort((x, y) => x.localeCompare(y, 'es'));
+      f = '<div class="grid2">' + fld(dId(i, 'prod'), 'Producto', dSel(i, 'prod', [['miel', 'Miel'], ['polen', 'Polen']], pr)) + fld(dId(i, 'var'), 'Tipo', dTxt(i, 'var', a.variedad, ' placeholder="Encina, retama…"')) + '</div>' +
+        '<div class="grid2">' + fld(dId(i, 'num'), 'Del nº', dTxt(i, 'num', a.num != null && a.num !== '' ? a.num : sigBidon(pr), ' inputmode="numeric"')) + fld(dId(i, 'hasta'), 'Hasta el nº', dTxt(i, 'hasta', a.hasta, ' inputmode="numeric" placeholder="Solo si son varios"')) + '</div>' +
+        '<div class="grid2">' + fld(dId(i, 'kg'), 'Kilos de cada bidón', dNum(i, 'kg', a.kg)) + fld(dId(i, 'ori'), 'Procedencia', dTxt(i, 'ori', a.origen, ' list="dl-dori"')) + '</div>' +
+        '<datalist id="dl-dori">' + os.map((o) => '<option value="' + esc(o) + '">').join('') + '</datalist>' +
+        '<div class="grid2">' + fld(dId(i, 'lote'), 'Nº de lote', dTxt(i, 'lote', a.lote, ' placeholder="Automático: nº del bidón"')) + fld(dId(i, 'fecha'), 'Fecha de extracción', '<input id="' + dId(i, 'fecha') + '" type="date" value="' + esc(a.fecha || hoy()) + '">') + '</div>' +
+        '<p class="hint">Entran en el Almacén como «En almacén».</p>';
+    }
+    return '<div class="alim-row' + (ok ? ' ok' : ' falta') + '" style="display:block"><label class="chk" style="display:flex;gap:10px;align-items:center;margin-bottom:8px"><input type="checkbox" id="' + dId(i, 'inc') + '"' + (a.incluir ? ' checked' : '') + '><b>' + esc(DICT_TIPOS[a.tipo]) + '</b></label>' +
+      f + fld(dId(i, 'notas'), 'Notas', dTxt(i, 'notas', a.notas)) + (a.tipo === 'envasado' || a.tipo === 'pedido' ? dlVar() : '') + '</div>';
+  }
+  /* Lee la ficha revisada; devuelve un texto de error o nada si está bien. L = lo ya revisado (para no repetir números de bidón). */
+  function dictLeerExtra(i, a, g, nn, L) {
+    const t = DICT_TIPOS[a.tipo].replace(/^\S+\s/, '') + ' (' + (i + 1) + ')', tx = (k) => String(g(i, k) || '').trim();
+    a.notas = tx('notas');
+    if (a.tipo === 'envasado') {
+      a.formatoId = g(i, 'fmt'); a.variedad = tx('var'); a.n = nn(g(i, 'n')); a.bidonId = g(i, 'bid') || ''; a.lote = tx('lote'); a.fecha = g(i, 'fecha') || hoy();
+      if (!findFmt(a.formatoId)) return t + ': elige el formato.';
+      if (!(Number.isInteger(a.n) && a.n > 0)) return t + ': indica cuántos tarros, con un número entero.';
+    } else if (a.tipo === 'pedido') {
+      a.cliente = tx('cli'); a.contacto = tx('tel'); a.canal = g(i, 'canal'); a.estado = g(i, 'est') || 'nuevo'; a.direccion = tx('dir'); a.fecha = g(i, 'fecha') || hoy(); a.cobrado = !!g(i, 'cob');
+      const ls = [];
+      for (let j = 0; document.getElementById(dId(i, 'l' + j + '-fmt')); j++) {
+        const fid = g(i, 'l' + j + '-fmt'), n = nn(g(i, 'l' + j + '-n')), pr = nn(g(i, 'l' + j + '-pr'));
+        if (!findFmt(fid) || !(n > 0)) continue;
+        if (!Number.isInteger(n)) return t + ': los tarros tienen que ser números enteros.';
+        if (pr != null && pr < 0) return t + ': los precios no pueden ser negativos.';
+        ls.push({ fid, v: tx('l' + j + '-var'), n, precio: pr });
+      }
+      if (!ls.length) return t + ': falta al menos un producto con su formato y número de tarros.';
+      a.lineasOk = ls;
+    } else if (a.tipo === 'pedidoCambio') {
+      a.pedidoId = g(i, 'ped'); a.estado = g(i, 'est') || ''; a.cobrado = g(i, 'cob') || '';
+      const p = S.ped.find((y) => y.id === a.pedidoId);
+      if (!p) return t + ': elige el pedido.';
+      if (L.some((o) => o.tipo === 'pedidoCambio' && o.pedidoId === p.id)) return t + ': el pedido nº ' + p.num + ' sale dos veces; deja solo una ficha.';
+      if (!a.estado && !a.cobrado) return t + ': no hay nada que cambiar en el pedido nº ' + p.num + '.';
+    } else if (a.tipo === 'material') {
+      a.almacenId = g(i, 'alm'); a.nuevoArticulo = tx('nom'); a.unidad = g(i, 'uni') || 'ud'; a.tipoAlmacen = g(i, 'tipo') || 'material:otro'; a.modo = g(i, 'modo') || 'entra'; a.cantidad = nn(g(i, 'q'));
+      const x = S.alm.find((y) => y.id === a.almacenId);
+      if (!x && a.almacenId !== 'nuevo') return t + ': elige el artículo del almacén (o «Artículo nuevo»).';
+      if (!x && !a.nuevoArticulo) return t + ': escribe el nombre del artículo nuevo.';
+      if (a.cantidad == null || a.cantidad < 0) return t + ': indica la cantidad.';
+      if (a.modo !== 'recuento' && !(a.cantidad > 0)) return t + ': la cantidad tiene que ser mayor que 0.';
+      if (x && a.modo === 'sale' && sinContar(x)) return t + ': «' + x.nombre + '» está sin contar; usa «Recuento» para poner cuántos hay.';
+    } else if (a.tipo === 'bidones') {
+      a.prod = g(i, 'prod') === 'polen' ? 'polen' : 'miel'; a.variedad = tx('var'); a.num = tx('num'); a.hasta = tx('hasta'); a.kg = nn(g(i, 'kg')); a.origen = tx('ori'); a.lote = tx('lote'); a.fecha = g(i, 'fecha') || hoy();
+      if (!a.num) return t + ': indica el número del bidón.';
+      let nums = [a.num];
+      if (a.hasta) {
+        const x = Number(a.num), y = Number(a.hasta);
+        if (!Number.isInteger(x) || !Number.isInteger(y) || y < x) return t + ': «del nº» y «hasta el nº» tienen que ser números y el último no menor que el primero.';
+        if (y - x > 199) return t + ': son demasiados de una vez (máximo 200).';
+        nums = []; for (let k = x; k <= y; k++) nums.push(String(k));
+      }
+      if (a.kg != null && a.kg < 0) return t + ': los kilos no pueden ser negativos.';
+      const camp = a.fecha.slice(0, 4);
+      const usados = L.filter((o) => o.tipo === 'bidones' && o.prod === a.prod && o.fecha.slice(0, 4) === camp).reduce((m, o) => m.concat(o.nums), []);
+      const dup = nums.filter((n) => usados.indexOf(n) >= 0 || S.prd.some((y) => String(y.num).trim() === n && prodPrd(y) === a.prod && campPrd(y) === camp));
+      if (dup.length) return t + ': ya hay ' + (dup.length > 1 ? 'bidones con los números ' + dup.slice(0, 6).join(', ') : 'un bidón con el número ' + dup[0]) + ' en la campaña ' + camp + '.';
+      if (a.lote && nums.length === 1 && S.prd.some((y) => keyN(loteDe(y)) === keyN(a.lote))) return t + ': ya hay otro bidón con el lote ' + a.lote + '.';
+      a.nums = nums;
+    }
+    return '';
+  }
+  async function dictAplicarExtra(a) {
+    if (a.tipo === 'envasado') {
+      const f = findFmt(a.formatoId), b = S.prd.find((y) => y.id === a.bidonId) || null;
+      const d = new Date(), loteDef = 'L' + String(d.getFullYear()).slice(2) + pad(d.getMonth() + 1) + pad(d.getDate());
+      await envasarAplicar({ f, n: a.n, fecha: a.fecha, b, v: a.variedad || (b ? varPrd(b) : ''), lote: a.lote || (b ? loteDe(b) : loteDef), notas: a.notas, porIA: true });
+    } else if (a.tipo === 'pedido') {
+      const num = S.ped.reduce((m, p) => Math.max(m, Number(p.num) || 0), 0) + 1;
+      await pedAplicar(null, { num, cliente: a.cliente, contacto: a.contacto, direccion: a.direccion, canal: a.canal, lineas: a.lineasOk, fecha: a.fecha, estado: a.estado, cobrado: a.cobrado, notas: a.notas, recordatorio: '', ts: Date.now(), porIA: true }, S.store.newId());
+    } else if (a.tipo === 'pedidoCambio') {
+      const old = S.ped.find((y) => y.id === a.pedidoId); if (!old) throw new Error('El pedido ya no existe');
+      const doc = Object.assign({}, old, { estado: a.estado || old.estado || 'nuevo', cobrado: a.cobrado ? a.cobrado === 'si' : !!old.cobrado, notas: [old.notas, a.notas].filter(Boolean).join(' · ') });
+      delete doc.id;
+      await pedAplicar(old, doc, old.id);
+    } else if (a.tipo === 'material') {
+      const x = S.alm.find((y) => y.id === a.almacenId), q = a.cantidad;
+      if (!x) {
+        const m = String(a.tipoAlmacen).split(':'), d = { nombre: a.nuevoArticulo, categoria: m[1] || 'otro', unidad: a.unidad || 'ud', detalle: '', cantidad: a.modo === 'sale' ? 0 : q, notas: a.notas || '', ts: Date.now() };
+        if (m[0] === 'envasadora') d.sec = 'envasadora';
+        await S.store.set(ALM, S.store.newId(), d);
+      } else {
+        const cur = sinContar(x) ? 0 : Number(x.cantidad) || 0;
+        const n = a.modo === 'recuento' ? q : a.modo === 'sale' ? Math.max(0, cur - q) : cur + q;
+        await S.store.update(ALM, x.id, { cantidad: Math.round(n * 100) / 100 });
+      }
+    } else if (a.tipo === 'bidones') {
+      for (const n of a.nums) await S.store.set(PRD, S.store.newId(), { tipo: 'bidon', prod: a.prod, num: n, lote: a.nums.length > 1 ? '' : a.lote, variedad: a.variedad, origen: a.origen, kg: a.kg, fecha: a.fecha, estado: 'almacen', ubicacion: '', notas: a.notas, ts: Date.now(), porIA: true });
+    }
   }
   function sheetRuta() {
     const R = rutaCalc();
@@ -2761,17 +3026,21 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     if (!f) return showErr('l-err', 'Elige el formato.');
     if (n == null || n < 1 || Math.floor(n) !== n) return showErr('l-err', 'Indica cuántos tarros has llenado, con un número entero.');
     if (!fecha) return showErr('l-err', 'Indica la fecha.');
-    const v = val('l-var') || (b ? varPrd(b) : ''), kg = Math.round(kgDeTarros(f, n) * 100) / 100;
-    const mat = (document.getElementById('l-mat') || {}).checked ? matLote(f, v).filter((m) => S.alm.some((y) => y.id === m.id && !sinContar(y))).map((m) => ({ id: m.id, q: m.q * n })) : [];
-    const restaKg = b && (document.getElementById('l-kg') || {}).checked ? Math.min(kg, Number(b.kg) || 0) : 0;
     S.ultFmt = f.id;
-    const ok = await run(async () => {
-      await S.store.set(ENV, S.store.newId(), { fecha, lote: val('l-lote'), formatoId: f.id, formatoNom: f.nombre, variedad: v, n, kg, bidonId: b ? b.id : '', bidonNum: b ? String(b.num) : '', bidonLote: b ? loteDe(b) : '', prod: f.prod, bidonKg: restaKg, mat, notas: val('l-notas'), ts: Date.now() });
-      await ajustarTarros(f.id, v, n);
-      await ajustarMaterial(mat, -1);
-      if (b && restaKg > 0) { const quedan = Math.max(0, Math.round(((Number(b.kg) || 0) - restaKg) * 100) / 100); await S.store.update(PRD, b.id, quedan <= 0 ? { kg: 0, estado: 'envasado' } : { kg: quedan, estado: 'enuso' }); }
-    }, n + ' tarros envasados');
+    const ok = await run(() => envasarAplicar({ f, n, fecha, b, v: val('l-var') || (b ? varPrd(b) : ''), lote: val('l-lote'), notas: val('l-notas'),
+      conMat: !!(document.getElementById('l-mat') || {}).checked, conKg: !!(document.getElementById('l-kg') || {}).checked }), n + ' tarros envasados');
     if (ok) closeSheet();
+  }
+  /* Guarda un lote de envasado: suma los tarros, descuenta el material y resta los kilos del bidón.
+     Lo usan el formulario «Envasar» y el asistente. */
+  async function envasarAplicar(o) {
+    const f = o.f, n = o.n, b = o.b || null, v = o.v || '', kg = Math.round(kgDeTarros(f, n) * 100) / 100;
+    const mat = o.conMat !== false ? matLote(f, v).filter((m) => S.alm.some((y) => y.id === m.id && !sinContar(y))).map((m) => ({ id: m.id, q: m.q * n })) : [];
+    const restaKg = b && o.conKg !== false ? Math.min(kg, Number(b.kg) || 0) : 0;
+    await S.store.set(ENV, S.store.newId(), Object.assign({ fecha: o.fecha, lote: o.lote || '', formatoId: f.id, formatoNom: f.nombre, variedad: v, n, kg, bidonId: b ? b.id : '', bidonNum: b ? String(b.num) : '', bidonLote: b ? loteDe(b) : '', prod: f.prod, bidonKg: restaKg, mat, notas: o.notas || '', ts: Date.now() }, o.porIA ? { porIA: true } : {}));
+    await ajustarTarros(f.id, v, n);
+    await ajustarMaterial(mat, -1);
+    if (b && restaKg > 0) { const quedan = Math.max(0, Math.round(((Number(b.kg) || 0) - restaKg) * 100) / 100); await S.store.update(PRD, b.id, quedan <= 0 ? { kg: 0, estado: 'envasado' } : { kg: quedan, estado: 'enuso' }); }
   }
   async function borrarLote(id, devolver) {
     const e = S.env.find((y) => y.id === id); if (!e) return;
@@ -3048,19 +3317,23 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     }
     const doc = { num: Number(form.dataset.num) || 1, cliente: val('p-cli'), contacto: val('p-tel'), direccion: val('p-dir'), canal: val('p-canal'), lineas, fecha: val('p-fecha') || hoy(), estado, cobrado, notas: val('p-notas'), recordatorio: val('p-rec') || '', descontado: false, lineasDesc: [], ingIds: [], ts: old ? (old.ts || Date.now()) : Date.now() };
     const pid = id || S.store.newId();
-    const ok = await run(async () => {
-      if (old && old.descontado) for (const l of old.lineasDesc || []) await ajustarTarros(l.fid, l.v, l.n);
-      if (servido(estado)) { for (const l of lineas) { const hecho = await ajustarTarros(l.fid, l.v, -l.n); if (hecho) doc.lineasDesc.push({ fid: l.fid, v: l.v, n: -hecho }); } doc.descontado = true; }
-      if (old && old.ingIds && old.ingIds.length && !cobrado) for (const i of old.ingIds) await S.store.del(ING, i);
-      if (cobrado && estado !== 'cancelado') {
-        const cambio = !old || !old.cobrado || JSON.stringify(old.lineas) !== JSON.stringify(lineas) || old.cliente !== doc.cliente;
-        if (old && old.ingIds && old.ingIds.length && !cambio) doc.ingIds = old.ingIds;
-        else { if (old && old.ingIds) for (const i of old.ingIds) await S.store.del(ING, i); for (const g of ingresosDe(doc, lineas)) { const iid = S.store.newId(); await S.store.set(ING, iid, g); doc.ingIds.push(iid); } }
-      } else if (old && old.ingIds && cobrado) for (const i of old.ingIds) await S.store.del(ING, i);
-      await S.store.set(PED, pid, doc);
-    }, id ? 'Pedido guardado' : 'Pedido creado');
+    const ok = await run(() => pedAplicar(old, doc, pid), id ? 'Pedido guardado' : 'Pedido creado');
     if (ok && doc.recordatorio) { try { if (window.Notification && Notification.permission === 'default') Notification.requestPermission(); } catch (e) { /* sin notificaciones */ } }
     if (ok) closeSheet();
+  }
+  /* Guarda un pedido (nuevo o cambiado): descuenta o devuelve tarros y crea o borra los ingresos. Lo usan el formulario y el asistente. */
+  async function pedAplicar(old, doc, pid) {
+    const lineas = doc.lineas, estado = doc.estado, cobrado = doc.cobrado;
+    doc.descontado = false; doc.lineasDesc = []; doc.ingIds = [];
+    if (old && old.descontado) for (const l of old.lineasDesc || []) await ajustarTarros(l.fid, l.v, l.n);
+    if (servido(estado)) { for (const l of lineas) { const hecho = await ajustarTarros(l.fid, l.v, -l.n); if (hecho) doc.lineasDesc.push({ fid: l.fid, v: l.v, n: -hecho }); } doc.descontado = true; }
+    if (old && old.ingIds && old.ingIds.length && !cobrado) for (const i of old.ingIds) await S.store.del(ING, i);
+    if (cobrado && estado !== 'cancelado') {
+      const cambio = !old || !old.cobrado || JSON.stringify(old.lineas) !== JSON.stringify(lineas) || old.cliente !== doc.cliente;
+      if (old && old.ingIds && old.ingIds.length && !cambio) doc.ingIds = old.ingIds;
+      else { if (old && old.ingIds) for (const i of old.ingIds) await S.store.del(ING, i); for (const g of ingresosDe(doc, lineas)) { const iid = S.store.newId(); await S.store.set(ING, iid, g); doc.ingIds.push(iid); } }
+    } else if (old && old.ingIds && cobrado) for (const i of old.ingIds) await S.store.del(ING, i);
+    await S.store.set(PED, pid, doc);
   }
   async function borrarPed(id) {
     const p = S.ped.find((y) => y.id === id); if (!p) return;
@@ -3794,6 +4067,17 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     return { proveedor: String(j.proveedor || j.cliente || ''), nif: String(j.nif || ''), numero: String(j.numero || ''), fecha: f, base: nOrNull(j.base), iva: nOrNull(j.iva), total: nOrNull(j.total),
       lineas, dudas: (Array.isArray(j.dudas) ? j.dudas : []).filter(Boolean).map(String), gasto: true, almacen: true, anotarIng: false };
   }
+  /* Factura adjuntada desde el asistente: abre la hoja de facturas y la lee directamente.
+     Si la IA ve que la ha emitido SORILLO (es una venta), la vuelve a leer como factura emitida. */
+  async function iagFactura(files) {
+    if (S.soloCampo) return;
+    S.iag.msgs.push({ role: 'model', text: '🧾 Leo la factura y te enseño lo que voy a anotar (almacén, gastos y ficha de la factura). Revísalo y pulsa Guardar.' });
+    openSheet({ type: 'fac', paso: 'subir', archivos: [], tipo: 'recibida', desdeIag: true });
+    await facAnadirArchivos(files);
+    const s = S.sheet; if (!s || s.type !== 'fac' || !s.archivos.length) return;
+    await facLeerIA();
+    if (S.sheet === s && s.paso === 'revisar' && s.tipo === 'recibida' && /sorillo/i.test((s.datos && s.datos.proveedor) || '')) { s.tipo = 'emitida'; await facLeerIA(); }
+  }
   async function facLeerIA() {
     const s = S.sheet; if (!s || s.type !== 'fac') return;
     if (!s.archivos.length) { s.err = 'Primero añade una foto o el PDF de la factura.'; drawSheet(false); return; }
@@ -4242,6 +4526,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
   document.addEventListener('change', (e) => {
     const t = e.target;
     if (t.id === 'fac-file' || t.id === 'fac-foto') { facAnadirArchivos(t.files); t.value = ''; return; }
+    if (t.id === 'iag-fac') { const fs = Array.from(t.files || []); t.value = ''; if (fs.length) iagFactura(fs); return; }
     if (t.classList && t.classList.contains('fl-alm')) { const i = t.dataset.i, D = facLeerForm(); if (D) { drawSheet(false); } return; }
     if (t.id === 'fac-anio') { S.facAnio = t.value; render(); return; }
     if (t.id === 'cuad-nav') { S.view = t.value; S.cuad = t.value; render(); window.scrollTo(0, 0); return; }
