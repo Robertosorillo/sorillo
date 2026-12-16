@@ -136,7 +136,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .iat { border-collapse: collapse; font-size: .82rem; margin: 4px 0 8px; }
 .iat td, .iat th { border: 1px solid var(--line); padding: 3px 6px; text-align: left; vertical-align: top; }
 .iaf { display: flex; flex-direction: column; gap: 8px; }
-.modo { position: sticky; top: 0; z-index: 15; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; margin: 0 auto 16px; background: var(--surface-2); border-radius: 12px; box-shadow: 0 0 0 6px var(--bg); }
+.modo { position: sticky; top: 0; z-index: 15; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px; padding: 4px; margin: 0 auto 16px; background: var(--surface-2); border-radius: 12px; box-shadow: 0 0 0 6px var(--bg); }
 .modo button { min-height: 46px; border: 0; border-radius: 9px; background: none; font-weight: 700; font-size: .92rem; color: var(--ink-2); }
 .modo button[aria-current="page"] { background: var(--accent); color: var(--on-accent); }
 .bgp { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 10px; display: flex; flex-direction: column; gap: 8px; }
@@ -426,11 +426,15 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
   const S = { cfg: { total: 567 }, col: [], reg: [], alm: [], gas: [], ing: [], sub: [], tmp: [], prd: [], pat: [], fmt: [], tar: [], env: [], ped: [], sen: [], lec: [], almTab: 'material', filtroPrdE: 'almacen', filtroPrdV: 'todas', prdTab: 'miel', finTab: 'gastos', view: 'resumen', cuad: 'resumen', filtro: 'todos', filtroAs: 'todos', filtroAlm: 'todos', periodo: 'anio', sheet: null, store: null, loaded: { col: false, reg: false, alm: false, gas: false, ing: false, sub: false, tmp: false, prd: false, pat: false, fmt: false, tar: false, env: false, ped: false, sen: false, lec: false } };
   const $ = (s) => document.querySelector(s);
   const KEY_MODO = 'sorillo-modo';
-  try { S.modo = localStorage.getItem(KEY_MODO) === 'env' ? 'env' : 'campo'; } catch (e) { S.modo = 'campo'; }
+  try { const m0 = localStorage.getItem(KEY_MODO); S.modo = m0 === 'env' || m0 === 'fin' ? m0 : 'campo'; } catch (e) { S.modo = 'campo'; }
+  if (S.modo === 'fin') S.view = 'finanzas';
   /* Colecciones que no ve un usuario «solo de campo» (finanzas y envasadora). */
   const SOLO_COMPLETO = ['gastos', 'ingresos', 'subvenciones', 'patrimonio', 'formatos', 'tarros', 'envasados', 'pedidos'];
   function ponerModo(m) { if (S.soloCampo) m = 'campo';
-    S.modo = m === 'env' ? 'env' : 'campo'; try { localStorage.setItem(KEY_MODO, S.modo); } catch (e) { /* sin almacenamiento */ } }
+    S.modo = m === 'env' || m === 'fin' ? m : 'campo';
+    /* Finanzas es una parte propia (como Cuaderno de campo y Envasadora): por dentro sigue usando la vista «finanzas» */
+    if (S.modo === 'fin') S.view = 'finanzas'; else if (S.view === 'finanzas') S.view = S.cuad || 'resumen';
+    try { localStorage.setItem(KEY_MODO, S.modo); } catch (e) { /* sin almacenamiento */ } }
   const appEl = $('#app'), sheetEl = $('#sheet'), toastEl = $('#toast');
 
   /* ---------- utilidades ---------- */
@@ -1194,7 +1198,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
   /* ---------- asistente general: pregunta lo que quieras desde cualquier pantalla ---------- */
   S.iag = { msgs: [], busy: false, draft: '' };
   const IAG_EJEMPLOS_CAMPO = ['¿Qué colmenares llevan más días sin revisar?', '¿Dónde he tratado contra la varroa y cuándo se puede retirar?', '¿Cuántas bajas llevamos este invierno y por qué?', '¿Qué me queda de alimento en el almacén?', '¿Cuánta miel ha dado cada asentamiento este año?'];
-  const IAG_EJEMPLOS = IAG_EJEMPLOS_CAMPO.concat(['¿Qué pedidos están abiertos y tengo tarros para servirlos?', '¿Qué miel hemos vendido más este año?', '¿Qué lotes de bidón quedan por envasar?', '¿Cuánto hemos gastado este mes y en qué?', '¿Quién es nuestro mejor cliente y en qué meses facturamos más?']);
+  const IAG_EJEMPLOS = IAG_EJEMPLOS_CAMPO.concat(['¿Qué pedidos están abiertos y tengo tarros para servirlos?', '¿Qué miel hemos vendido más este año?', '¿Qué lotes de bidón quedan por envasar?', '¿Cuánto hemos gastado este mes y en qué?', '¿Quién es nuestro mejor cliente y en qué meses facturamos más?', 'Hazme un resumen de cómo ha ido este mes']);
   function iagContexto() {
     const L = [], hoyD = new Date(), y = anioAct();
     const n2 = (v) => fmtN(Math.round((Number(v) || 0) * 100) / 100);
@@ -1238,7 +1242,57 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
       L.push('\nINGRESOS DEL ÚLTIMO AÑO (' + ii.length + '): ' + ii.sort((a, c) => String(c.fecha || '').localeCompare(String(a.fecha || ''))).slice(0, 120).map((g) => g.fecha + ' ' + (g.producto || '') + ' ' + (g.variedad || '') + ' · ' + (g.cliente || '') + ' · ' + n2(g.cantidad) + ' × ' + n2(g.precio) + ' €').join('; '));
       L.push('\nSUBVENCIONES: ' + S.sub.map((x) => (x.nombre || '') + ' (' + (x.estado || '') + ', ' + n2(x.importe) + ' €' + (x.fechaCobro ? ', cobro ' + x.fechaCobro : '') + ')').join('; '));
     }
+    if (!S.soloCampo) { try { L.push(iagFinExtra()); } catch (e) { /* sin facturas o patrimonio */ } }
     try { L.push(iagResumenes()); } catch (e) { /* si falla un resumen, el asistente sigue con el resto */ }
+    return L.join('\n');
+  }
+  /* Mes a mes (últimos 12 meses): todo lo de la explotación junto, para pedir «cómo ha ido el mes» o comparar meses */
+  function iagMesAMes() {
+    const r1 = (v) => fmtN(Math.round((Number(v) || 0) * 10) / 10), r2 = (v) => fmtN(Math.round((Number(v) || 0) * 100) / 100);
+    const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+    const d = new Date(), meses = [];
+    for (let k = 0; k < 12; k++) { const x = new Date(d.getFullYear(), d.getMonth() - k, 1); meses.push(x.getFullYear() + '-' + pad(x.getMonth() + 1)); }
+    const en = (f, m) => String(f || '').slice(0, 7) === m;
+    const P = S.soloCampo ? null : finCalc(anioAct()), fijoMes = P ? P.totF / 12 : 0;
+    const L = ['\nMES A MES (últimos 12 meses, del más reciente al más antiguo; el primero es el mes en curso, hasta hoy ' + hoy() + '). Sirve para «resumen del mes», «cómo ha ido noviembre» o comparar meses:'];
+    meses.forEach((m) => {
+      const p = [], R = S.reg.filter((r) => en(r.fecha, m)), cnt = (t) => R.filter((r) => r.tipo === t).length, sum = (t, k) => R.filter((r) => r.tipo === t).reduce((a, r) => a + (Number(r[k]) || 0), 0);
+      const al = {}; R.filter((r) => r.tipo === 'alimentacion').forEach((r) => { const u = r.uDosis || 'kg'; al[u] = (al[u] || 0) + (r.total != null ? Number(r.total) || 0 : (Number(r.porColmena) || 0) * (Number(r.colmenas) || 0)); });
+      const miel = R.filter((r) => r.tipo === 'cosecha' && r.prod !== 'polen' && r.prod !== 'polenfresco').reduce((a, r) => a + (Number(r.kg) || 0), 0), polen = R.filter((r) => r.tipo === 'cosecha' && (r.prod === 'polen' || r.prod === 'polenfresco')).reduce((a, r) => a + (Number(r.kg) || 0), 0);
+      const campo = [cnt('inspeccion') ? cnt('inspeccion') + ' revisiones' : '', cnt('tratamiento') ? cnt('tratamiento') + ' tratamientos' : '', Object.keys(al).map((u) => r1(al[u]) + ' ' + u + ' de alimento').join(' + '), miel ? r1(miel) + ' kg de miel cosechada' : '', polen ? r1(polen) + ' kg de polen' : '', sum('baja', 'n') ? sum('baja', 'n') + ' bajas' : '', sum('enjambre', 'n') ? sum('enjambre', 'n') + ' enjambres' : '', sum('traslado', 'n') ? sum('traslado', 'n') + ' colmenas trasladadas' : ''].filter(Boolean);
+      const nb = S.prd.filter((b) => en(b.fecha, m)).length;
+      if (nb) campo.push(nb + ' ' + plural(nb, 'bidón nuevo', 'bidones nuevos'));
+      p.push('campo: ' + (campo.join(', ') || 'nada anotado'));
+      if (!S.soloCampo) {
+        const ev = S.env.filter((e) => en(e.fecha, m)), pv = S.ped.filter((x) => servido(x.estado) && en(x.fecha, m)), pn = S.ped.filter((x) => en(x.fecha, m));
+        const ing = S.ing.filter((g) => en(g.fecha, m)).reduce((a, g) => a + (Number(g.cantidad) || 0) * (Number(g.precio) || 0), 0);
+        const gp = S.gas.filter((g) => g.tipo !== 'fijo' && en(g.fecha, m)), gpt = gp.reduce((a, g) => a + (Number(g.importe) || 0), 0);
+        const gc = {}; gp.forEach((g) => { const k = g.categoria || 'Otros'; gc[k] = (gc[k] || 0) + (Number(g.importe) || 0); });
+        const fr = S.fac.filter((f) => !facEmit(f) && en(f.fecha, m)), fe = S.fac.filter((f) => facEmit(f) && en(f.fecha, m));
+        const sc = S.sub.filter((x) => en(x.fechaCobro, m) && x.estado === 'cobrada');
+        if (ev.length) p.push('envasado: ' + ev.reduce((a, e) => a + (Number(e.n) || 0), 0) + ' tarros, ' + r1(ev.reduce((a, e) => a + (Number(e.kg) || 0), 0)) + ' kg');
+        if (pn.length) p.push('pedidos: ' + pn.length + ' con fecha del mes; servidos ' + pv.length + ' por ' + r2(pv.reduce((a, x) => a + totalPed(x), 0)) + ' €');
+        p.push('ingresos anotados ' + r2(ing) + ' €' + (sc.length ? ' + subvenciones cobradas ' + r2(sc.reduce((a, x) => a + (Number(x.concedido != null ? x.concedido : x.importe) || 0), 0)) + ' €' : ''));
+        p.push('gastos puntuales ' + r2(gpt) + ' €' + (gpt ? ' (' + Object.keys(gc).sort((a, b) => gc[b] - gc[a]).map((k) => k + ' ' + r2(gc[k])).join(', ') + ')' : '') + ' + parte de gastos fijos ≈ ' + r2(fijoMes) + ' €/mes');
+        p.push('resultado aproximado (ingresos − gastos puntuales − fijos del mes) ≈ ' + r2(ing - gpt - fijoMes) + ' €');
+        if (fr.length || fe.length) p.push('facturas: ' + (fr.length ? fr.length + ' recibidas por ' + r2(fr.reduce((a, f) => a + (Number(f.total) || 0), 0)) + ' €' : '') + (fr.length && fe.length ? ', ' : '') + (fe.length ? fe.length + ' emitidas por ' + r2(fe.reduce((a, f) => a + (Number(f.total) || 0), 0)) + ' €' : ''));
+      }
+      L.push('- ' + MESES[Number(m.slice(5, 7)) - 1] + ' ' + m.slice(0, 4) + ': ' + p.join(' · '));
+    });
+    const bajo = S.alm.filter((x) => (!S.soloCampo || secAlm(x) !== 'envasadora') && Number(x.minimo) > 0 && !sinContar(x) && Number(x.cantidad) < Number(x.minimo));
+    L.push('AHORA MISMO: material por debajo del mínimo: ' + (bajo.map((x) => almNombre(x) + ' (' + fmtN(x.cantidad) + ' de mínimo ' + fmtN(x.minimo) + ')').join('; ') || 'ninguno') + '.');
+    return L.join('\n');
+  }
+  /* Facturas guardadas y patrimonio, para el asistente (solo equipo completo) */
+  function iagFinExtra() {
+    const L = [], n2 = (v) => fmtN(Math.round((Number(v) || 0) * 100) / 100);
+    const lim = new Date(Date.now() - 2 * 365 * 864e5).toISOString().slice(0, 10);
+    const fx = S.fac.filter((f) => !facHecha(f) || (f.fecha || '') >= lim).sort((a, b) => String(b.fecha || '').localeCompare(String(a.fecha || ''))).slice(0, 150);
+    const pend = S.fac.filter((f) => !facHecha(f)), pR = pend.filter((f) => !facEmit(f)), pE = pend.filter(facEmit);
+    L.push('\nFACTURAS GUARDADAS (' + S.fac.length + ' en total). Recibidas sin pagar: ' + pR.length + ' (' + n2(pR.reduce((a, f) => a + (Number(f.total) || 0), 0)) + ' €). Emitidas sin cobrar: ' + pE.length + ' (' + n2(pE.reduce((a, f) => a + (Number(f.total) || 0), 0)) + ' €).');
+    if (fx.length) L.push('Facturas (las pendientes y las de los 2 últimos años; tipo · fecha · proveedor o cliente · nº · total · estado): ' + fx.map((f) => (facEmit(f) ? 'emitida' : 'recibida') + ' · ' + (f.fecha || '') + ' · ' + facNom(f) + ' · nº ' + (f.numero || '-') + ' · ' + n2(f.total) + ' € · ' + (facEmit(f) ? (f.cobrada ? 'cobrada' + (f.fechaCobro ? ' el ' + f.fechaCobro : '') : 'SIN COBRAR') : (f.pagada ? 'pagada' + (f.fechaPago ? ' el ' + f.fechaPago : '') : 'SIN PAGAR'))).join('; '));
+    const P = patCalc();
+    L.push('\nPATRIMONIO (valor estimado de la explotación): ' + n2(P.total) + ' €. Colmenas: ' + P.nCol + ' × ' + n2(P.vc) + ' € = ' + n2(P.valCol) + ' €. Material de la nave: ' + n2(P.tNave) + ' €' + (P.nave.length ? ' (' + P.nave.slice(0, 25).map((o) => o.x.nombre + ' ' + fmtN(o.n) + ' × ' + n2(o.u) + ' €').join('; ') + ')' : '') + '. Miel y polen en bidones: ' + n2(P.tProd) + ' €' + (P.prod.length ? ' (' + P.prod.map((g) => g.nom + ' ' + g.b + ' ' + plural(g.b, 'bidón', 'bidones') + ', ' + fmtN(Math.round(g.kg)) + ' kg' + (g.sinP ? ', sin precio' : ', ' + n2(g.v) + ' €')).join('; ') + ')' : '') + '. Otros bienes: ' + n2(P.tBien) + ' €' + (P.bienes.length ? ' (' + P.bienes.map((o) => (o.x.nombre || '') + (cantPat(o.x) > 1 ? ' ×' + cantPat(o.x) : '') + ' [' + (o.x.categoria || 'Otros') + '] ' + n2(o.v) + ' €').join('; ') + ')' : '') + '.');
     return L.join('\n');
   }
   /* Resúmenes calculados por la app (desde el principio y por años), para que el asistente no tenga que sumar:
@@ -1288,6 +1342,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     S.prd.forEach((b) => { const k = (b.origen || '').trim() || 'Sin procedencia', o = suma(bo, k + ' · ' + (prodPrd(b) === 'polen' ? 'polen' : 'miel'), () => ({ n: 0, kg: 0, v: {} })); o.n++; o.kg += Number(b.kg) || 0; o.v[varPrd(b)] = 1; });
     const bf = top(bo, (o) => o.n);
     if (bf.length) L.push('\nBIDONES POR PROCEDENCIA (nº de bidones, kg que quedan ahora en ellos, tipos): ' + bf.map(({ k, o }) => k + ': ' + o.n + ' ' + plural(o.n, 'bidón', 'bidones') + ', ' + r1(o.kg) + ' kg ahora (' + Object.keys(o.v).join(', ') + ')').join('; '));
+    try { L.push(iagMesAMes()); } catch (e) { /* sin resumen mensual */ }
     if (S.soloCampo) return L.join('\n');
     /* --- ventas: pedidos enviados o entregados --- */
     const lv = [];
@@ -1331,13 +1386,14 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     'Normas:\n- Español de España, claro y breve, como un compañero que conoce la explotación. Ve al grano.\n' +
     '- Para preguntas sobre la explotación, usa solo los datos recibidos; si algo no está en los datos, dilo y no lo inventes. Indica fechas y cifras concretas.\n' +
     '- Para totales, rankings y comparaciones (por asentamiento, año, mes, cliente, tipo de miel, formato o canal) usa la sección RESÚMENES CALCULADOS POR LA APP, que tiene las cifras exactas desde el primer dato: no sumes tú las listas. Di de qué año o periodo es cada cifra.\n' +
+    '- Si piden un resumen de un mes (o de «este mes», «el mes pasado»), usa MES A MES y da: ingresos, gastos (puntuales por categoría y la parte de fijos) y resultado aproximado; ventas y pedidos; envasado; trabajo de campo; y lo pendiente (pedidos sin cobrar, facturas sin pagar, material bajo mínimo). Compáralo con el mes anterior y con el mismo mes del año pasado si hay datos. Breve, con cifras.\n' +
     '%%ANOTAR%%' +
     '- En temas sanitarios (tratamientos, medicamentos) recuerda seguir la etiqueta y la normativa, y consultar al veterinario si procede.\n' +
     '- Puedes usar listas y tablas sencillas. Para planificar rutas con el tiempo de cada colmenar, recomienda el «Planificador con IA» de la pestaña Asentamientos.';
-  const iagSistema = () => IAG_SISTEMA.replace('%%EXTRA%%', S.soloCampo ? '' : ', material de envasado, formatos, existencias de tarros, lotes, pedidos, gastos, ingresos y subvenciones').replace('%%ANOTAR%%',
+  const iagSistema = () => IAG_SISTEMA.replace('%%EXTRA%%', S.soloCampo ? '' : ', material de envasado, formatos, existencias de tarros, lotes, pedidos, gastos, ingresos, subvenciones, facturas guardadas y patrimonio').replace('%%ANOTAR%%',
     '- Si el usuario te CUENTA algo que ya ha hecho para que quede anotado, responde ÚNICAMENTE con el texto [[ANOTAR]], sin nada más: la app preparará las fichas para que las revise antes de guardar. Vale para: trabajo de campo (revisar, tratar, alimentar, poner o quitar alimentadores, trasladar colmenas, bajas, enjambres, cosechar), bidones nuevos llenados y material del almacén que entra, sale o se cuenta' +
-    (S.soloCampo ? '' : ', envasados (tarros llenados), pedidos nuevos y cambios en pedidos (enviado, entregado, cobrado, cancelado)') + '. Si el mensaje mezcla preguntas y cosas hechas, responde también solo [[ANOTAR]]. Si solo pregunta, contesta normal.\n' +
-    (S.soloCampo ? '- Otros cambios no los puedes hacer tú: explica en qué pantalla de SORILLO se hacen.\n' : '- Las facturas (de compra o de venta) se adjuntan con el botón «🧾 Adjuntar factura» del asistente: la app las lee y anota almacén, gastos y la ficha. Otros cambios (gastos sueltos, subvenciones…) no los puedes hacer tú: explica en qué pantalla de SORILLO se hacen.\n'));
+    (S.soloCampo ? '' : ', envasados (tarros llenados), pedidos nuevos y cambios en pedidos (enviado, entregado, cobrado, cancelado), gastos (gasoil, compras sin factura, cuotas…), ingresos o ventas sueltas que no son un pedido, y subvenciones nuevas o cambios en ellas (solicitada, concedida, cobrada)') + '. Si el mensaje mezcla preguntas y cosas hechas, responde también solo [[ANOTAR]]. Si solo pregunta, contesta normal.\n' +
+    (S.soloCampo ? '- Otros cambios no los puedes hacer tú: explica en qué pantalla de SORILLO se hacen.\n' : '- Las facturas (de compra o de venta) se adjuntan con el botón «🧾 Adjuntar factura» del asistente: la app las lee y anota almacén, gastos y la ficha. Si te cuentan un gasto que tiene factura, recuérdales que también pueden adjuntarla. Otros cambios (patrimonio, formatos, borrar cosas…) no los puedes hacer tú: explica en qué pantalla de SORILLO se hacen.\n'));
   function iagLogHtml() {
     if (!S.iag.msgs.length) return '<p class="hint">Pregúntame lo que quieras sobre la explotación: colmenares, revisiones, tratamientos, almacén, bidones' + (S.soloCampo ? '' : ', envasado, pedidos, ventas o gastos') + '. También dudas de apicultura o ayuda para redactar un mensaje.</p>' +
       '<div class="chips">' + (S.soloCampo ? IAG_EJEMPLOS_CAMPO : IAG_EJEMPLOS).map((t, i) => '<button class="chip" data-act="iag-ej" data-i="' + i + '">' + esc(t) + '</button>').join('') + '</div>';
@@ -1392,7 +1448,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
   }
   /* ---------- anotar el día con IA: se cuenta lo hecho y la IA prepara los registros, que se revisan antes de guardar ---------- */
   S.dict = { texto: '', acciones: [], dudas: [], busy: false, err: '' };
-  const DICT_EXTRA = { envasado: '🫙 Envasado', pedido: '🧾 Pedido nuevo', pedidoCambio: '🧾 Cambio en un pedido', material: '📦 Material del almacén', bidones: '🛢️ Bidones nuevos' };
+  const DICT_EXTRA = { envasado: '🫙 Envasado', pedido: '🧾 Pedido nuevo', pedidoCambio: '🧾 Cambio en un pedido', material: '📦 Material del almacén', bidones: '🛢️ Bidones nuevos', gasto: '💶 Gasto', ingreso: '💶 Ingreso', subvencion: '💶 Subvención' };
   const DICT_TIPOS = Object.assign({}, TIPOS, { alimentadores: 'Alimentadores' }, DICT_EXTRA);
   const dictEsCampo = (t) => !DICT_EXTRA[t] && !!DICT_TIPOS[t];
   /* los usuarios solo de campo no pueden tocar envasado ni pedidos */
@@ -1420,6 +1476,9 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
       (S.soloCampo ? '' :
         '- {"tipo":"envasado","formatoId":"id exacto de FORMATOS","variedad":"Encina|Bosque|Retama|Flores|Con pistachos|Con nueces|Con trufa|Polen…","n":tarros llenados,"bidonId":"id exacto de BIDONES solo si dice de qué bidón o lote sale","lote":"lote de los tarros solo si lo dice","fecha":"AAAA-MM-DD","notas":""}. «Hemos envasado 40 de medio kilo de encina» = formato de 500 g de miel, variedad Encina, n 40. Una acción por cada formato y variedad.\n' +
         '- {"tipo":"pedido","cliente":"","contacto":"teléfono o correo","canal":"' + CANALES.join('|') + '","direccion":"","lineas":[{"formatoId":"id exacto de FORMATOS","variedad":"","n":tarros,"precio":precio por tarro solo si lo dice}],"estado":"nuevo|preparado|enviado|entregado","cobrado":true o false,"fecha":"AAAA-MM-DD","notas":""} para un pedido NUEVO (si no dice estado: nuevo; si no dice que está cobrado: false).\n' +
+        '- {"tipo":"gasto","concepto":"corto: Gasoil, Jarabe, Seguro…","importe":euros,"categoria":"' + CAT_GAS.join('|') + '","tipoGasto":"variable|fijo","frecuencia":"solo si es fijo: mensual|trimestral|semestral|anual","litros":"solo si es gasoil y lo dice","fecha":"AAAA-MM-DD","notas":""}: dinero gastado. Fijo = se paga siempre cada cierto tiempo (seguro, cuota, alquiler); si no, variable.\n' +
+        '- {"tipo":"ingreso","producto":"' + PROD_ING.map((x) => x[0]).join('|') + '","variedad":"","cliente":"","cantidad":kg o unidades vendidas,"precio":precio por kg o por unidad,"fecha":"AAAA-MM-DD","notas":""}: venta suelta que NO es un pedido de tarros (miel a granel, colmenas, núcleos, una venta en mano). Si solo dice el total, calcula precio = total / cantidad; si no dice cantidad, cantidad 1 y precio = total con producto otro. Las ventas de tarros a un cliente van mejor como pedido.\n' +
+        '- {"tipo":"subvencion","subvencionId":"id exacto de SUBVENCIONES si ya existe; vacío si es nueva","nombre":"","tipoSub":"agro|isa|otras","organismo":"","estado":"' + EST_SUB.map((x) => x[0]).join('|') + '","importe":euros solicitados,"concedido":euros concedidos,"fecha":"AAAA-MM-DD de solicitud","fechaCobro":"AAAA-MM-DD","notas":""}: en una subvención que ya existe pon solo los campos que cambian.\n' +
         '- {"tipo":"pedidoCambio","pedidoId":"id exacto de PEDIDOS","estado":"preparado|enviado|entregado|cancelado, o vacío si no cambia","cobrado":true, false o null si no lo dice,"notas":""} para un pedido que YA EXISTE («el pedido 23 ya está enviado», «Juan ya ha pagado»). Búscalo por número o cliente; si hay varios posibles, deja pedidoId vacío y añade una duda.\n') +
       '- {"tipo":"material","almacenId":"id exacto de MATERIAL DEL ALMACÉN","nuevoArticulo":"nombre corto solo si no existe en la lista","modo":"entra|sale|recuento","cantidad":número en la UNIDAD DEL ARTÍCULO,"notas":""}: material que entra sin factura, que sale (gastado, roto, prestado) o recuento (cuántos hay ahora). El alimento dado a las colmenas NO va aquí: va en alimentacion. El material que se gasta al envasar tampoco: lo descuenta solo el envasado.\n' +
       '- {"tipo":"bidones","prod":"miel|polen","num":"nº del primer bidón","hasta":"nº del último solo si son varios seguidos","variedad":"","kg":kilos de CADA bidón,"origen":"nombre del asentamiento de procedencia","lote":"solo si lo dice","fecha":"AAAA-MM-DD","notas":""}: bidones nuevos llenados al extraer. Si no dice el número, usa el siguiente libre que viene en BIDONES. Si además cuenta lo cosechado en un asentamiento, añade también una acción cosecha.\n';
@@ -1438,6 +1497,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     if (S.soloCampo) return t;
     const lim = new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10);
     t += '\nFORMATOS (id | nombre | producto | gramos | precio):\n' + (S.fmt.slice().sort(ordFmt).map((f) => f.id + ' | ' + f.nombre + ' | ' + f.prod + ' | ' + (f.gramos || '') + ' | ' + (f.pvp != null ? f.pvp + ' €' : '')).join('\n') || '(ninguno)') +
+      '\nSUBVENCIONES (id | nombre | tipo | estado | solicitado | concedido):\n' + (S.sub.map((x) => x.id + ' | ' + (x.nombre || '') + ' | ' + tipoSub(x) + ' | ' + (x.estado || 'pendiente') + ' | ' + (x.importe != null ? x.importe + ' €' : '') + ' | ' + (x.concedido != null ? x.concedido + ' €' : '')).join('\n') || '(ninguna)') +
       '\nPEDIDOS (abiertos y de los últimos 90 días; id | nº | fecha | cliente | estado | cobrado | productos):\n' + (S.ped.filter((p) => pedAbierto(p) || (p.fecha || '') >= lim).sort((a, b) => (Number(b.num) || 0) - (Number(a.num) || 0)).slice(0, 80).map((p) => p.id + ' | ' + p.num + ' | ' + p.fecha + ' | ' + (p.cliente || '') + ' | ' + (p.estado || 'nuevo') + ' | ' + (p.cobrado ? 'sí' : 'no') + ' | ' + (p.lineas || []).map(lineaTxt).join(', ')).join('\n') || '(ninguno)');
     return t;
   }
@@ -1611,6 +1671,31 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
         '<datalist id="dl-dori">' + os.map((o) => '<option value="' + esc(o) + '">').join('') + '</datalist>' +
         '<div class="grid2">' + fld(dId(i, 'lote'), 'Nº de lote', dTxt(i, 'lote', a.lote, ' placeholder="Automático: nº del bidón"')) + fld(dId(i, 'fecha'), 'Fecha de extracción', '<input id="' + dId(i, 'fecha') + '" type="date" value="' + esc(a.fecha || hoy()) + '">') + '</div>' +
         '<p class="hint">Entran en el Almacén como «En almacén».</p>';
+    } else if (a.tipo === 'gasto') {
+      const fijo = a.tipoGasto === 'fijo';
+      ok = !!String(a.concepto || '').trim() && Number(a.importe) > 0;
+      f = '<div class="grid2">' + fld(dId(i, 'conc'), 'Concepto', dTxt(i, 'conc', a.concepto, ' placeholder="Gasoil, jarabe, seguro…"')) + fld(dId(i, 'imp'), 'Importe (€)', dNum(i, 'imp', a.importe, ' step="0.01"')) + '</div>' +
+        fld(dId(i, 'cat'), 'Categoría', dSel(i, 'cat', CAT_GAS, CAT_GAS.indexOf(a.categoria) >= 0 ? a.categoria : 'Otros')) +
+        '<div class="grid2">' + fld(dId(i, 'tg'), 'Tipo', dSel(i, 'tg', [['variable', 'Variable (una vez)'], ['fijo', 'Fijo (se repite)']], fijo ? 'fijo' : 'variable')) + fld(dId(i, 'frec'), 'Si es fijo, cada cuánto', dSel(i, 'frec', Object.keys(FRECS).map((k) => [k, FRECS[k][1]]), FRECS[a.frecuencia] ? a.frecuencia : 'mensual')) + '</div>' +
+        '<div class="grid2">' + fld(dId(i, 'fecha'), fijo ? 'Desde' : 'Fecha', '<input id="' + dId(i, 'fecha') + '" type="date" value="' + esc(a.fecha || hoy()) + '">') + fld(dId(i, 'lit'), 'Litros (si es gasoil)', dNum(i, 'lit', a.litros, ' step="0.01"')) + '</div>' +
+        '<p class="hint">Se anota en Finanzas › Gastos. Si tiene factura, mejor adjúntala con «🧾 Adjuntar factura» y así queda guardada.</p>';
+    } else if (a.tipo === 'ingreso') {
+      const pr = PROD_ING.some((x) => x[0] === a.producto) ? a.producto : 'miel', u = PROD_ING.find((x) => x[0] === pr)[2];
+      ok = Number(a.cantidad) > 0 && a.precio != null && Number(a.precio) >= 0;
+      f = '<div class="grid2">' + fld(dId(i, 'prod'), 'Producto', dSel(i, 'prod', PROD_ING.map((x) => [x[0], x[1]]), pr)) + fld(dId(i, 'var'), 'Tipo o variedad', dTxt(i, 'var', a.variedad, ' placeholder="Encina…"')) + '</div>' +
+        fld(dId(i, 'cli'), 'Cliente', dTxt(i, 'cli', a.cliente)) +
+        '<div class="grid2">' + fld(dId(i, 'cant'), 'Cantidad (' + u + ')', dNum(i, 'cant', a.cantidad)) + fld(dId(i, 'pre'), 'Precio por ' + (u === 'kg' ? 'kg' : 'unidad') + ' (€)', dNum(i, 'pre', a.precio, ' step="0.01"')) + '</div>' +
+        fld(dId(i, 'fecha'), 'Fecha', '<input id="' + dId(i, 'fecha') + '" type="date" value="' + esc(a.fecha || hoy()) + '">') +
+        '<p class="hint">Total: <b>' + eurP((Number(a.cantidad) || 0) * (Number(a.precio) || 0)) + '</b>. Se anota en Finanzas › Ingresos (no descuenta tarros: para eso, un pedido).</p>';
+    } else if (a.tipo === 'subvencion') {
+      const x = S.sub.find((y) => y.id === a.subvencionId), v = Object.assign({}, x || {}, Object.keys(a).reduce((m, k) => { if (a[k] != null && a[k] !== '') m[k] = a[k]; return m; }, {}));
+      ok = !!(x || String(a.nombre || '').trim());
+      f = fld(dId(i, 'sub'), 'Subvención', dSel(i, 'sub', [['', '➕ Nueva subvención']].concat(S.sub.map((y) => [y.id, (y.nombre || 'Sin nombre') + ' · ' + (EST_SUB.find((e) => e[0] === y.estado) || EST_SUB[0])[1]])), x ? x.id : '')) +
+        '<div class="grid2">' + fld(dId(i, 'nom'), 'Nombre', dTxt(i, 'nom', v.nombre)) + fld(dId(i, 'org'), 'Organismo', dTxt(i, 'org', v.organismo)) + '</div>' +
+        '<div class="grid2">' + fld(dId(i, 'ts'), 'Tipo', dSel(i, 'ts', TIPOS_SUB, a.tipoSub || (x ? tipoSub(x) : 'otras'))) + fld(dId(i, 'est'), 'Estado', dSel(i, 'est', EST_SUB.map((e) => [e[0], e[1]]), v.estado || 'pendiente')) + '</div>' +
+        '<div class="grid2">' + fld(dId(i, 'imp'), 'Solicitado (€)', dNum(i, 'imp', v.importe, ' step="0.01"')) + fld(dId(i, 'conc'), 'Concedido (€)', dNum(i, 'conc', v.concedido, ' step="0.01"')) + '</div>' +
+        '<div class="grid2">' + fld(dId(i, 'fecha'), 'Fecha de solicitud', '<input id="' + dId(i, 'fecha') + '" type="date" value="' + esc(v.fecha || '') + '">') + fld(dId(i, 'cobro'), 'Fecha de cobro', '<input id="' + dId(i, 'cobro') + '" type="date" value="' + esc(v.fechaCobro || '') + '">') + '</div>' +
+        '<p class="hint">' + (x ? 'Se cambia la subvención que ya está en Finanzas › Subvenciones.' : 'Se añade a Finanzas › Subvenciones.') + '</p>';
     }
     return '<div class="alim-row' + (ok ? ' ok' : ' falta') + '" style="display:block"><label class="chk" style="display:flex;gap:10px;align-items:center;margin-bottom:8px"><input type="checkbox" id="' + dId(i, 'inc') + '"' + (a.incluir ? ' checked' : '') + '><b>' + esc(DICT_TIPOS[a.tipo]) + '</b></label>' +
       f + fld(dId(i, 'notas'), 'Notas', dTxt(i, 'notas', a.notas)) + (a.tipo === 'envasado' || a.tipo === 'pedido' ? dlVar() : '') + '</div>';
@@ -1666,6 +1751,19 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
       if (dup.length) return t + ': ya hay ' + (dup.length > 1 ? 'bidones con los números ' + dup.slice(0, 6).join(', ') : 'un bidón con el número ' + dup[0]) + ' en la campaña ' + camp + '.';
       if (a.lote && nums.length === 1 && S.prd.some((y) => keyN(loteDe(y)) === keyN(a.lote))) return t + ': ya hay otro bidón con el lote ' + a.lote + '.';
       a.nums = nums;
+    } else if (a.tipo === 'gasto') {
+      a.concepto = tx('conc'); a.importe = nn(g(i, 'imp')); a.categoria = g(i, 'cat') || 'Otros'; a.tipoGasto = g(i, 'tg') === 'fijo' ? 'fijo' : 'variable'; a.frecuencia = g(i, 'frec') || 'mensual'; a.fecha = g(i, 'fecha') || hoy(); a.litros = nn(g(i, 'lit'));
+      if (!a.concepto) return t + ': escribe el concepto.';
+      if (!(a.importe > 0)) return t + ': indica el importe, mayor que cero.';
+    } else if (a.tipo === 'ingreso') {
+      a.producto = g(i, 'prod') || 'miel'; a.variedad = tx('var'); a.cliente = tx('cli'); a.cantidad = nn(g(i, 'cant')); a.precio = nn(g(i, 'pre')); a.fecha = g(i, 'fecha') || hoy();
+      if (!(a.cantidad > 0)) return t + ': indica la cantidad vendida, mayor que cero.';
+      if (a.precio == null || a.precio < 0) return t + ': indica el precio.';
+    } else if (a.tipo === 'subvencion') {
+      a.subvencionId = g(i, 'sub') || ''; a.nombre = tx('nom'); a.organismo = tx('org'); a.tipoSub = g(i, 'ts') || 'otras'; a.estado = g(i, 'est') || 'pendiente'; a.importe = nn(g(i, 'imp')); a.concedido = nn(g(i, 'conc')); a.fecha = g(i, 'fecha') || ''; a.fechaCobro = g(i, 'cobro') || '';
+      if (!a.nombre) return t + ': escribe el nombre de la subvención.';
+      if ((a.importe != null && a.importe < 0) || (a.concedido != null && a.concedido < 0)) return t + ': los importes no pueden ser negativos.';
+      if (a.subvencionId && !S.sub.some((y) => y.id === a.subvencionId)) return t + ': esa subvención ya no existe; elige otra o «Nueva».';
     }
     return '';
   }
@@ -1695,6 +1793,15 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
       }
     } else if (a.tipo === 'bidones') {
       for (const n of a.nums) await S.store.set(PRD, S.store.newId(), { tipo: 'bidon', prod: a.prod, num: n, lote: a.nums.length > 1 ? '' : a.lote, variedad: a.variedad, origen: a.origen, kg: a.kg, fecha: a.fecha, estado: 'almacen', ubicacion: '', notas: a.notas, ts: Date.now(), porIA: true });
+    } else if (a.tipo === 'gasto') {
+      const fijo = a.tipoGasto === 'fijo';
+      await S.store.set(GAS, S.store.newId(), { tipo: fijo ? 'fijo' : 'variable', concepto: a.concepto, importe: a.importe, categoria: a.categoria, fecha: a.fecha, litros: fijo ? null : (a.litros || null), frecuencia: fijo ? a.frecuencia : null, notas: a.notas || '', ts: Date.now(), porIA: true });
+    } else if (a.tipo === 'ingreso') {
+      await S.store.set(ING, S.store.newId(), { producto: a.producto, variedad: a.variedad, cliente: a.cliente, cantidad: a.cantidad, precio: a.precio, fecha: a.fecha, notas: a.notas || '', ts: Date.now(), porIA: true });
+    } else if (a.tipo === 'subvencion') {
+      const old = S.sub.find((y) => y.id === a.subvencionId);
+      const doc = { nombre: a.nombre, tipo: a.tipoSub, organismo: a.organismo, estado: a.estado, importe: a.importe, concedido: a.concedido, fecha: a.fecha, fechaCobro: a.fechaCobro, notas: old ? [old.notas, a.notas].filter(Boolean).join(' · ') : (a.notas || ''), ts: old ? (old.ts || Date.now()) : Date.now() };
+      await S.store.set(SUB, old ? old.id : S.store.newId(), old ? doc : Object.assign(doc, { porIA: true }));
     }
   }
   function sheetRuta() {
@@ -2284,7 +2391,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     const det = [nEur ? nEur + ' en euros' : '', nKg ? nKg + ' en miel' : ''].filter(Boolean).join(' · ');
     return '<button class="row" data-act="sec" data-sec="asent"><span class="row-main"><b>Renta asentamientos</b><span class="muted">' + esc(rs.length + ' ' + plural(rs.length, 'asentamiento', 'asentamientos') + ' · ' + det) + '</span><span class="money-sub">≈ ' + eur(eurA / 12) + ' al mes · ' + eur(eurA) + ' al año' + (kgA ? ' + ' + fmtN(kgA) + ' kg de miel al año' : '') + '</span></span><span class="money">' + eur(eurA) + (kgA ? '<small class="muted"> + ' + fmtN(kgA) + ' kg</small>' : '') + '</span></button>';
   }
-  const finTabs = () => '<div class="subnav" style="grid-template-columns:repeat(3,minmax(0,1fr))" role="group" aria-label="Finanzas">' + [['gastos', 'Gastos'], ['ingresos', 'Ingresos'], ['existencias', 'Existencias miel'], ['subvenciones', 'Subvenciones'], ['facturas', '🧾 Facturas'], ['patrimonio', 'Patrimonio']].map((t) => '<button data-act="fin-tab" data-v="' + t[0] + '"' + (S.finTab === t[0] ? ' aria-current="page"' : '') + '>' + t[1] + '</button>').join('') + '</div>';
+  const finTabs = () => S.modo === 'fin' ? '' : '<div class="subnav" style="grid-template-columns:repeat(3,minmax(0,1fr))" role="group" aria-label="Finanzas">' + [['gastos', 'Gastos'], ['ingresos', 'Ingresos'], ['existencias', 'Existencias miel'], ['subvenciones', 'Subvenciones'], ['facturas', '🧾 Facturas'], ['patrimonio', 'Patrimonio']].map((t) => '<button data-act="fin-tab" data-v="' + t[0] + '"' + (S.finTab === t[0] ? ' aria-current="page"' : '') + '>' + t[1] + '</button>').join('') + '</div>';
   const KEY_OCULTO = 'sorillo-fin-oculto';
   try { S.oculto = localStorage.getItem(KEY_OCULTO) === '1'; } catch (e) { S.oculto = false; }
   const ocultaBtn = () => '<div class="actions" style="justify-content:flex-end;margin-bottom:8px"><button class="btn" data-act="exportar">⬇ Exportar datos</button><button class="btn" data-act="oculto" aria-pressed="' + !!S.oculto + '">' + (S.oculto ? '👁 Mostrar cifras' : '🙈 Ocultar cifras') + '</button></div>';
@@ -2458,7 +2565,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     const act = OPC.some((v) => v[0] === S.view) ? S.view : 'resumen';
     return '<label class="cuad-sel"><span class="eyebrow">Cuaderno de campo · elige qué ver</span><select id="cuad-nav" aria-label="Cuaderno de campo: elige qué ver">' + OPC.map((v) => '<option value="' + v[0] + '"' + (act === v[0] ? ' selected' : '') + '>' + v[1] + '</option>').join('') + '</select></label>';
   }
-  const modoBar = () => S.soloCampo ? '' : '<div class="modo" role="group" aria-label="Parte de SORILLO"><button data-act="modo" data-v="campo"' + (S.modo !== 'env' ? ' aria-current="page"' : '') + '>🐝 Cuaderno de campo</button><button data-act="modo" data-v="env"' + (S.modo === 'env' ? ' aria-current="page"' : '') + '>🫙 Envasadora</button></div>';
+  const modoBar = () => S.soloCampo ? '' : '<div class="modo" role="group" aria-label="Parte de SORILLO">' + [['campo', '🐝 Cuaderno de campo'], ['env', '🫙 Envasadora'], ['fin', '💶 Finanzas']].map((m) => '<button data-act="modo" data-v="' + m[0] + '"' + (S.modo === m[0] ? ' aria-current="page"' : '') + '>' + m[1] + '</button>').join('') + '</div>';
   function pintarNav() {
     const el = document.getElementById('nav-in'); if (!el) return;
     if (S.modo === 'env') {
@@ -2466,8 +2573,12 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
       const L = [['existencias', 'Existencias'], ['pedidos', 'Pedidos' + (ab ? ' (' + ab + ')' : '')], ['lotes', 'Envasado'], ['material', 'Material'], ['formatos', 'Formatos']];
       el.style.gridTemplateColumns = 'repeat(5, minmax(0, 1fr))';
       el.innerHTML = L.map((i) => '<button class="tab" data-act="env-tab" data-v="' + i[0] + '"' + (t === i[0] ? ' aria-current="page"' : '') + '>' + i[1] + '</button>').join('');
+    } else if (S.modo === 'fin') {
+      const L = [['gastos', 'Gastos'], ['ingresos', 'Ingresos'], ['existencias', 'Existencias miel'], ['subvenciones', 'Subven&shy;ciones'], ['facturas', 'Facturas'], ['patrimonio', 'Patri&shy;monio']];
+      el.style.gridTemplateColumns = 'repeat(6, minmax(0, 1fr))';
+      el.innerHTML = L.map((i) => '<button class="tab" data-act="fin-tab" data-v="' + i[0] + '"' + ((S.finTab || 'gastos') === i[0] ? ' aria-current="page"' : '') + '>' + i[1] + '</button>').join('');
     } else {
-      const T = [['cuaderno', 'Cuaderno de campo'], ['asent', 'Asentamientos'], ['almacen', 'Almacén'], ['finanzas', 'Finanzas']].filter((i) => !S.soloCampo || i[0] !== 'finanzas');
+      const T = [['cuaderno', 'Cuaderno de campo'], ['asent', 'Asentamientos'], ['almacen', 'Almacén']];
       el.style.gridTemplateColumns = 'repeat(' + T.length + ', minmax(0, 1fr))';
       el.innerHTML = T.map((i) => '<button class="tab" data-act="sec" data-sec="' + i[0] + '">' + i[1] + '</button>').join('');
     }
@@ -2499,13 +2610,14 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
   const VM_HOJAS = { prd: 1, tar: 1, lote: 1, fmt: 1, ped: 1, ing: 1, valmiel: 1, alm: 1 };
   function render() {
     if (!S.loaded.col || !S.loaded.reg) { appEl.innerHTML = '<p class="muted">Abriendo el cuaderno…</p>'; return; }
-    if (S.soloCampo && (S.modo === 'env' || secOf(S.view) === 'finanzas')) { S.modo = 'campo'; S.view = 'resumen'; }
+    if (S.soloCampo && (S.modo !== 'campo' || secOf(S.view) === 'finanzas')) { S.modo = 'campo'; S.view = 'resumen'; }
+    if (S.modo === 'fin') S.view = 'finanzas'; else if (S.view === 'finanzas') S.view = S.cuad || 'resumen';
     const env = S.modo === 'env', sec = env ? 'env' : secOf(S.view);
     pintarNav();
     if (env) { appEl.innerHTML = modoBar() + viewEnvasadora(); pintarMieles(appEl); const ab0 = document.querySelector('.add'); if (ab0) ab0.hidden = true; const fb0 = document.querySelector('.iafab'); if (fb0) fb0.hidden = !iaListo(); return; }
     appEl.innerHTML = modoBar() + (sec === 'asent' ? viewAsent() : sec === 'almacen' ? viewAlmacen() : sec === 'finanzas' ? viewFinanzas() : subnav() + (S.view === 'asentamientos' ? viewAsentamientos() : S.view === 'diario' ? viewDiario() : S.view === 'movimientos' ? viewMovimientos() : S.view === 'alimentadores' ? viewAlimentadores() : viewResumen()));
     if (sec === 'almacen' || sec === 'finanzas') pintarMieles(appEl);
-    document.querySelectorAll('.tab').forEach((t) => { if (t.dataset.sec === sec) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current'); });
+    if (sec !== 'finanzas') document.querySelectorAll('.tab').forEach((t) => { if (t.dataset.sec === sec) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current'); });
     const ab = document.querySelector('.add'); if (ab) ab.hidden = sec !== 'cuaderno';
     const fab = document.querySelector('.iafab'); if (fab) fab.hidden = !iaListo();
     const tb = document.querySelector('.tab[data-sec="asent"]');
@@ -4356,7 +4468,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     else if (a === 'fac-tipo') { S.facTipo = d.v === 'emitida' ? 'emitida' : 'recibida'; S.facCarp = 'pend'; render(); }
     else if (a === 'fac-carp') { S.facCarp = d.v === 'hecha' ? 'hecha' : 'pend'; render(); }
     else if (a === 'fac-pagar') facPagar(d.id, !!d.v);
-    else if (a === 'fac-ir') { ponerModo('campo'); S.view = 'finanzas'; S.finTab = 'facturas'; S.facTipo = 'recibida'; S.facCarp = 'pend'; render(); window.scrollTo(0, 0); }
+    else if (a === 'fac-ir') { ponerModo('fin'); S.finTab = 'facturas'; S.facTipo = 'recibida'; S.facCarp = 'pend'; render(); window.scrollTo(0, 0); }
     else if (a === 'fac-leer') facLeerIA();
     else if (a === 'fac-mano') { S.sheet.datos = facNormalizar({ lineas: [{}] }); S.sheet.datos.lineas[0].alm = ''; S.sheet.paso = 'revisar'; drawSheet(false); }
     else if (a === 'fac-quitar-arch') { S.sheet.archivos.splice(Number(d.i), 1); drawSheet(false); }
