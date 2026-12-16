@@ -182,6 +182,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .tag.t-tratamiento { color: var(--warn); border-color: var(--warn); }
 .tag.t-baja { color: var(--late); border-color: var(--late); }
 .tag.t-enjambre { color: var(--ok); border-color: var(--ok); }
+.tag.t-alimentacion { color: #9a6a00; border-color: #9a6a00; }
 .num.sm { font-size: clamp(60px, 18vw, 96px); }
 .meter { display: block; height: 6px; background: var(--surface-2); border-radius: 3px; overflow: hidden; margin-top: 4px; }
 .meter i { display: block; height: 100%; background: var(--late); }
@@ -410,8 +411,8 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
   const CONCEPTOS = [['Gasoil furgoneta', 0], ['Gasoil camión', 0], ['Gasoil todoterreno', 0], ['Peajes', 0], ['Jornal de peón', 1], ['Ayudante en la cosecha', 1], ['Jarabe', 2], ['Azúcar', 2], ['Pasta (candy)', 2], ['Suplemento proteico', 2], ['Ácido oxálico', 3], ['Tiras antivarroa', 3], ['Timol', 3], ['Colmenas nuevas', 4], ['Núcleos', 4], ['Láminas de cera', 4], ['Cazapolen', 4], ['Alimentadores', 4], ['Equipo de protección', 4], ['Tarros de cristal', 5], ['Etiquetas', 5], ['Cajas de cartón', 5], ['Mantenimiento de furgoneta', 6], ['ITV', 6], ['Neumáticos', 6], ['Reparación de vehículo', 6], ['Seguro de colmenas', 7], ['Seguro de vehículo', 7], ['Seguro de responsabilidad civil', 7], ['Seguridad Social (autónomos)', 8], ['Cuota de asociación apícola', 8], ['Alquiler de asentamiento', 9], ['Pago al dueño del terreno', 9], ['Electricidad del obrador', 10], ['Análisis de miel', 10], ['Gestoría', 11], ['Tasas y licencias', 11]];
   const FRECS = { mensual: [12, 'Mensual'], trimestral: [4, 'Trimestral'], semestral: [2, 'Semestral'], anual: [1, 'Anual'] };
   const LIM_OK = 14, LIM_WARN = 28;
-  const TIPOS = { inspeccion: 'Inspección', tratamiento: 'Tratamiento', traslado: 'Traslado', cosecha: 'Cosecha', baja: 'Baja', enjambre: 'Enjambres' };
-  const FILTROS = [['todos', 'Todos'], ['inspeccion', 'Inspecciones'], ['tratamiento', 'Tratamientos'], ['traslado', 'Traslados'], ['cosecha', 'Cosechas'], ['baja', 'Bajas'], ['enjambre', 'Enjambres']];
+  const TIPOS = { inspeccion: 'Inspección', tratamiento: 'Tratamiento', traslado: 'Traslado', cosecha: 'Cosecha', baja: 'Baja', enjambre: 'Enjambres', alimentacion: 'Alimentación' };
+  const FILTROS = [['todos', 'Todos'], ['inspeccion', 'Inspecciones'], ['tratamiento', 'Tratamientos'], ['traslado', 'Traslados'], ['cosecha', 'Cosechas'], ['baja', 'Bajas'], ['enjambre', 'Enjambres'], ['alimentacion', 'Alimentaciones']];
   const CAUSAS = ['Varroa o enfermedad', 'Sin reina', 'Hambre o falta de reservas', 'Frío o humedad', 'Robo o pillaje', 'Fauna (oso, avispa asiática…)', 'Otra causa'];
   const METODOS = ['División propia', 'Núcleo artificial', 'Enjambre natural capturado'];
   const FLORES = ['Brezo', 'Castaño', 'Romero', 'Tomillo', 'Cantueso', 'Azahar', 'Encina', 'Eucalipto', 'Girasol', 'Lavanda', 'Mil flores'];
@@ -529,6 +530,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     if (r.tipo === 'cosecha') return (r.kg != null ? fmtKg(r.kg) + ' kg de ' + (r.prod === 'polen' ? 'polen seco' : r.prod === 'polenfresco' ? 'polen fresco' : 'miel') : '') + (r.producto ? ' · ' + r.producto : '') + (r.lote ? ' · lote ' + r.lote : '');
     if (r.tipo === 'baja') return r.n + ' ' + plural(r.n, 'colmena', 'colmenas') + (r.causa ? ' · ' + r.causa : '');
     if (r.tipo === 'enjambre') return r.n + ' ' + plural(r.n, 'enjambre', 'enjambres') + (r.metodo ? ' · ' + r.metodo : '');
+    if (r.tipo === 'alimentacion') { const u = r.uDosis || 'kg'; return (r.alimento || 'Alimento') + (r.porColmena != null ? ' · ' + fmtN(r.porColmena) + ' ' + u + ' por colmena' : '') + (r.colmenas != null ? ' · ' + r.colmenas + ' ' + plural(r.colmenas, 'colmena', 'colmenas') : '') + (r.total != null ? ' · ' + fmtN(r.total) + ' ' + u + ' en total' : '') + (r.descQ ? ' · restado del almacén' : ''); }
     return '';
   }
 
@@ -1242,7 +1244,8 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     'Respondes cualquier pregunta del equipo usando los DATOS DE LA APP que recibes con cada pregunta: asentamientos, cuaderno de campo, almacén, bidones con su lote' + '%%EXTRA%%' + '. También puedes ayudar con dudas de apicultura en general, redactar mensajes o hacer cálculos.\n' +
     'Normas:\n- Español de España, claro y breve, como un compañero que conoce la explotación. Ve al grano.\n' +
     '- Para preguntas sobre la explotación, usa solo los datos recibidos; si algo no está en los datos, dilo y no lo inventes. Indica fechas y cifras concretas.\n' +
-    '- No puedes cambiar datos de la app: si te piden anotar o modificar algo, explica en qué pantalla de SORILLO se hace.\n' +
+    '- Si el usuario te CUENTA algo que ya ha hecho en el campo para que quede anotado (revisar, tratar, alimentar con un alimento, poner o quitar alimentadores, trasladar colmenas, bajas, enjambres, cosechar), responde ÚNICAMENTE con el texto [[ANOTAR]], sin nada más: la app lo pasará a «Anotar lo que he hecho», lo anotará en el diario y restará del almacén lo gastado. Si solo pregunta, contesta normal.\n' +
+    '- Otros cambios (pedidos, gastos, almacén a mano…) no los puedes hacer tú: explica en qué pantalla de SORILLO se hacen.\n' +
     '- En temas sanitarios (tratamientos, medicamentos) recuerda seguir la etiqueta y la normativa, y consultar al veterinario si procede.\n' +
     '- Puedes usar listas y tablas sencillas. Para planificar rutas con el tiempo de cada colmenar, recomienda el «Planificador con IA» de la pestaña Asentamientos.';
   const iagSistema = () => IAG_SISTEMA.replace('%%EXTRA%%', S.soloCampo ? '' : ', material de envasado, formatos, existencias de tarros, lotes, pedidos, gastos, ingresos y subvenciones');
@@ -1287,6 +1290,13 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
       const hist = S.iag.msgs.map((m) => ({ role: m.role, parts: [{ text: m.text }] }));
       hist[hist.length - 1].parts[0].text = 'DATOS DE LA APP (actualizados ahora):\n' + iagContexto() + '\n\nPREGUNTA:\n' + txt;
       const r = await iaMotor(hist, iagSistema());
+      if (/\[\[ANOTAR\]\]/.test(String(r || ''))) {
+        S.iag.msgs.push({ role: 'model', text: 'Te lo preparo para anotarlo en el cuaderno. Revísalo y pulsa «✅ Anotar en el cuaderno»; lo gastado se restará del almacén.' });
+        S.iag.busy = false;
+        S.dict = { texto: txt, acciones: [], dudas: [], busy: false, err: '' };
+        openSheet({ type: 'dict' }); dictPreparar();
+        return;
+      }
       S.iag.msgs.push({ role: 'model', text: r || 'No he recibido respuesta. Prueba otra vez.' });
     } catch (e) { S.iag.msgs.push({ role: 'model', text: iaError(e) }); }
     S.iag.busy = false; iagPintar();
@@ -1297,20 +1307,23 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
   function dictSistema() {
     return 'Eres el ayudante del cuaderno de campo de SORILLO (apicultura). El apicultor cuenta en lenguaje natural lo que ha hecho y tú lo conviertes en registros. ' +
       'Responde SOLO con un objeto JSON válido, sin texto antes ni después, con esta forma:\n' +
-      '{"acciones":[{"tipo":"inspeccion|tratamiento|traslado|cosecha|baja|enjambre|alimentadores","asentamientoId":"id exacto de la lista","destinoId":"solo en traslado: id exacto del destino","fecha":"AAAA-MM-DD",' +
+      '{"acciones":[{"tipo":"inspeccion|tratamiento|traslado|cosecha|baja|enjambre|alimentacion|alimentadores","asentamientoId":"id exacto de la lista","destinoId":"solo en traslado: id exacto del destino","fecha":"AAAA-MM-DD",' +
       '"muestra":número de colmenas revisadas,"huerfanas":número,"cria":"' + CRIA.join('|') + '","reservas":"' + RESERVAS.join('|') + '","varroa":porcentaje,' +
       '"metodo":"en tratamiento: sublimado|tiras|autorizado; en enjambre: ' + METODOS.join('|') + '","medicamento":"nombre si es tratamiento autorizado","tratadas":número,"retirada":"AAAA-MM-DD",' +
-      '"n":número (colmenas en baja o traslado, enjambres, o alimentadores colocados EN TOTAL en el colmenar),"causa":"' + CAUSAS.join('|') + '","kg":número,"prod":"miel|polen","producto":"variedad","notas":"lo que no encaje en los campos"}],' +
+      '"alimentoId":"solo en alimentacion: id exacto del alimento de la lista del almacén","alimento":"nombre del alimento tal como lo dice","porColmena":número (en alimentacion: kg o litros por colmena),' +
+      '"n":número (colmenas en baja o traslado, enjambres, colmenas alimentadas, o alimentadores colocados EN TOTAL en el colmenar),"causa":"' + CAUSAS.join('|') + '","kg":número,"prod":"miel|polen","producto":"variedad","notas":"lo que no encaje en los campos"}],' +
       '"dudas":["preguntas cortas sobre lo que no esté claro"]}\n' +
       'Reglas: usa SOLO ids de la lista de asentamientos (busca por número o por nombre aproximado, sin importar mayúsculas ni tildes). Si un asentamiento no está claro o hay varios parecidos, no lo inventes: deja asentamientoId vacío y añade una duda. ' +
       'Fecha: la de hoy salvo que diga «ayer», un día de la semana o una fecha. «Todas bien» en una revisión = cría Buena, reservas Justas o Abundantes si lo dice, huerfanas 0. ' +
       'Si revisa un colmenar sin decir cuántas colmenas, muestra = número de colmenas del asentamiento. «Sublimar»/«sublimado» = tratamiento sublimado; «tiras» de oxálico = tiras; otro medicamento = autorizado con su nombre. ' +
-      '«Cambiar», «mover» o «llevar» colmenas de un sitio a otro = traslado (asentamientoId = origen, destinoId = destino). «Alimentar» o «poner alimentadores» = tipo alimentadores con n = total colocados (si dice «a todas», n = colmenas del asentamiento). ' +
+      '«Cambiar», «mover» o «llevar» colmenas de un sitio a otro = traslado (asentamientoId = origen, destinoId = destino). «Alimentar», «dar de comer» o «echar» jarabe, apipasta, azúcar, candi, pasta… = tipo alimentacion: alimentoId = el de la lista del almacén que corresponda (si no está o hay varios parecidos, déjalo vacío y añade una duda), porColmena = cantidad por colmena (si dice el total, divide entre las colmenas), n = colmenas alimentadas («todas», «cada colmena viva» o sin decir cuántas = colmenas del asentamiento). Si no dice cuánto, deja porColmena vacío y añade una duda. ' +
+      '«Poner», «colocar» o «quitar alimentadores» = tipo alimentadores con n = total colocados (si dice «a todas», n = colmenas del asentamiento); no lo confundas con alimentar. ' +
       'Omite los campos que no sepas. No añadas acciones que no se hayan dicho.';
   }
   function dictContexto() {
     return 'HOY: ' + hoy() + ' (' + new Date().toLocaleDateString('es-ES', { weekday: 'long' }) + ').\nASENTAMIENTOS (id | nº | nombre | colmenas | alimentadores colocados):\n' +
-      S.col.slice().sort((a, b) => (Number(a.numero) || 1e9) - (Number(b.numero) || 1e9)).map((c) => c.id + ' | ' + (sinNumero(c) ? '-' : c.numero) + ' | ' + c.nombre + ' | ' + (Number(c.colmenas) || 0) + ' | ' + (Number(c.alimentadores) || 0)).join('\n');
+      S.col.slice().sort((a, b) => (Number(a.numero) || 1e9) - (Number(b.numero) || 1e9)).map((c) => c.id + ' | ' + (sinNumero(c) ? '-' : c.numero) + ' | ' + c.nombre + ' | ' + (Number(c.colmenas) || 0) + ' | ' + (Number(c.alimentadores) || 0)).join('\n') +
+      '\nALIMENTO EN EL ALMACÉN (id | nombre | quedan):\n' + (almAlimentos().map((x) => x.id + ' | ' + x.nombre + (x.detalle ? ' (' + x.detalle + ')' : '') + ' | ' + (sinContar(x) ? 'sin contar' : fmtN(x.cantidad) + ' ' + (x.unidad || 'ud'))).join('\n') || '(ninguno)');
   }
   async function dictPreparar() {
     const ta = document.getElementById('dict-in'); if (ta) S.dict.texto = ta.value;
@@ -1342,6 +1355,12 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     else if (a.tipo === 'cosecha') f = '<div class="grid2">' + fld(id('kg'), 'Kilos', nm('kg', a.kg)) + fld(id('prod'), 'Producto', sel('prod', [['miel', 'Miel'], ['polen', 'Polen']], a.prod || 'miel')) + '</div>' + fld(id('producto'), 'Variedad', '<input id="' + id('producto') + '" type="text" value="' + esc(a.producto || '') + '">');
     else if (a.tipo === 'baja') f = '<div class="grid2">' + fld(id('n'), 'Colmenas perdidas', nm('n', a.n)) + fld(id('causa'), 'Causa', sel('causa', CAUSAS, a.causa || CAUSAS[CAUSAS.length - 1])) + '</div>';
     else if (a.tipo === 'enjambre') f = '<div class="grid2">' + fld(id('n'), 'Enjambres', nm('n', a.n)) + fld(id('metodo'), 'Origen', sel('metodo', METODOS, a.metodo || METODOS[0])) + '</div>';
+    else if (a.tipo === 'alimentacion') {
+      const L = almAlimentos(), x = L.find((y) => y.id === a.alimentoId), nc = a.n != null ? a.n : c ? c.colmenas : '';
+      f = fld(id('alim'), 'Alimento (del Almacén)' + (a.alimento && !x ? ' — dijiste «' + esc(a.alimento) + '»' : ''), sel('alim', [['', '— elegir —']].concat(L.map((y) => [y.id, almTxt(y)])), x ? x.id : '')) +
+        '<div class="grid2">' + fld(id('porColmena'), 'Por colmena (kg o l)', nm('porColmena', a.porColmena, ' step="0.01"')) + fld(id('n'), 'Colmenas alimentadas' + (c ? ' (de ' + (Number(c.colmenas) || 0) + ')' : ''), nm('n', nc)) + '</div>' +
+        '<p class="hint" id="' + id('alres') + '">' + alimResTxt(x, a.porColmena, nc) + '</p>';
+    }
     else if (a.tipo === 'alimentadores') f = fld(id('n'), 'Alimentadores colocados en total' + (c ? ' (de ' + (Number(c.colmenas) || 0) + ' colmenas)' : ''), nm('n', a.n));
     return '<div class="alim-row' + (a.asentamientoId && c ? ' ok' : ' falta') + '" style="display:block"><label class="chk" style="display:flex;gap:10px;align-items:center;margin-bottom:8px"><input type="checkbox" id="' + id('inc') + '"' + (a.incluir ? ' checked' : '') + '><b>' + esc(DICT_TIPOS[a.tipo]) + '</b></label>' +
       '<div class="grid2">' + fld(id('col'), a.tipo === 'traslado' ? 'Sale de' : 'Asentamiento', colSel('col', a.asentamientoId)) + fld(id('fecha'), 'Fecha', '<input id="' + id('fecha') + '" type="date" value="' + esc(a.fecha || hoy()) + '">') + '</div>' + f +
@@ -1350,7 +1369,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
   function sheetDict() {
     const D = S.dict, n = D.acciones.length;
     return head('🎙️ Anotar el día con IA', 'Cuéntalo y revisa antes de guardar') +
-      '<p class="hint">Escribe o dicta (con el micrófono del teclado) lo que has hecho. Por ejemplo: «En Tierra Vieja he revisado las colmenas, todas bien, y había 2 bajas. He llevado 50 colmenas de Ceclavín a Cañaveral».</p>' +
+      '<p class="hint">Escribe o dicta (con el micrófono del teclado) lo que has hecho. Por ejemplo: «En Tierra Vieja he revisado las colmenas, todas bien, y había 2 bajas. He llevado 50 colmenas de Ceclavín a Cañaveral. En Las Zorreras he alimentado todas con 0,5 kg de apipasta por colmena». Lo que se alimenta se resta solo del Almacén.</p>' +
       '<textarea id="dict-in" rows="4" placeholder="¿Qué has hecho hoy?">' + esc(D.texto) + '</textarea>' +
       '<div class="actions"><button class="btn' + (n ? '' : ' primary') + '" data-act="dict-prep"' + (D.busy ? ' disabled' : '') + '>' + (D.busy ? 'Preparando…' : n ? '🔄 Volver a preparar' : '✨ Preparar anotaciones') + '</button></div>' +
       (D.err ? '<p class="err">' + D.err + '</p>' : '') +
@@ -1369,7 +1388,9 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     else if (a.tipo === 'cosecha') extra = { kg: a.kg, prod: a.prod || 'miel', producto: a.producto || '', lote: '' };
     else if (a.tipo === 'baja') extra = { n: a.n, causa: a.causa, ajustado: true };
     else if (a.tipo === 'enjambre') extra = { n: a.n, metodo: a.metodo, ajustado: true };
+    else if (a.tipo === 'alimentacion') extra = alimDoc(S.alm.find((y) => y.id === a.alimentoId), a.alimento, a.porColmena, a.n);
     const doc = Object.assign({ tipo: a.tipo, asentamientoId: c.id, asentamientoNombre: c.nombre, fecha: a.fecha, notas: a.notas || '', ts: Date.now(), porIA: true }, extra);
+    if (a.tipo === 'alimentacion') { const av = await alimDescontar(doc, null); if (av) setTimeout(() => toast(av), 2500); }
     await S.store.set(REG, S.store.newId(), doc);
     if (a.tipo === 'traslado') {
       const d = findCol(a.destinoId);
@@ -1390,8 +1411,8 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
       const a = Object.assign({}, S.dict.acciones[i]);
       a.incluir = g(i, 'inc'); if (!a.incluir) continue;
       a.asentamientoId = g(i, 'col'); a.fecha = g(i, 'fecha') || hoy(); a.notas = g(i, 'notas') || '';
-      ['muestra', 'huerfanas', 'varroa', 'tratadas', 'n', 'kg'].forEach((k) => { const v = g(i, k); if (v !== undefined) a[k] = nn(v); });
-      ['cria', 'reservas', 'metodo', 'medicamento', 'retirada', 'destino', 'prod', 'producto', 'causa'].forEach((k) => { const v = g(i, k); if (v !== undefined) a[k === 'destino' ? 'destinoId' : k] = v; });
+      ['muestra', 'huerfanas', 'varroa', 'tratadas', 'n', 'kg', 'porColmena'].forEach((k) => { const v = g(i, k); if (v !== undefined) a[k] = nn(v); });
+      ['cria', 'reservas', 'metodo', 'medicamento', 'retirada', 'destino', 'prod', 'producto', 'causa', 'alim'].forEach((k) => { const v = g(i, k); if (v !== undefined) a[k === 'destino' ? 'destinoId' : k === 'alim' ? 'alimentoId' : k] = v; });
       const t = DICT_TIPOS[a.tipo] + ' (' + (i + 1) + ')', c = findCol(a.asentamientoId);
       if (!c) return showErr('dict-err', t + ': elige el asentamiento.');
       if (['baja', 'enjambre', 'traslado'].indexOf(a.tipo) >= 0 && !(Number.isInteger(a.n) && a.n > 0)) return showErr('dict-err', t + ': indica cuántas, con un número entero.');
@@ -1399,6 +1420,11 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
       if (a.tipo === 'traslado') { const d = findCol(a.destinoId); if (!d) return showErr('dict-err', t + ': elige el destino.'); if (d.id === c.id) return showErr('dict-err', t + ': el destino no puede ser el mismo.'); if (a.n > (Number(c.colmenas) || 0)) return showErr('dict-err', t + ': ' + c.nombre + ' solo tiene ' + (Number(c.colmenas) || 0) + ' colmenas.'); }
       if (a.tipo === 'baja' && a.n > (Number(c.colmenas) || 0)) return showErr('dict-err', t + ': ' + c.nombre + ' solo tiene ' + (Number(c.colmenas) || 0) + ' colmenas.');
       if (a.tipo === 'cosecha' && !(a.kg > 0)) return showErr('dict-err', t + ': indica los kilos.');
+      if (a.tipo === 'alimentacion') {
+        if (!a.alimentoId && almAlimentos().length) return showErr('dict-err', t + ': elige el alimento del almacén.');
+        if (!(a.porColmena > 0)) return showErr('dict-err', t + ': indica cuánto alimento por colmena.');
+        if (!(Number.isInteger(a.n) && a.n > 0)) return showErr('dict-err', t + ': indica cuántas colmenas se han alimentado, con un número entero.');
+      }
       if (a.tipo === 'tratamiento' && a.metodo === 'autorizado' && !String(a.medicamento || '').trim()) return showErr('dict-err', t + ': escribe el nombre del medicamento autorizado.');
       L.push(a);
     }
@@ -1709,6 +1735,53 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
   /* Al colocar alimentadores se descuentan del almacén; al quitarlos, vuelven. */
   const alimStock = () => S.alm.find((x) => secAlm(x) !== 'envasadora' && catK(x) === 'alimentadores');
   const alimDescuenta = () => { try { return localStorage.getItem('sorillo-alim-desc') !== '0'; } catch (e) { return true; } };
+  /* ---------- alimentación: el alimento gastado se resta solo del Almacén ---------- */
+  const almAlimentos = () => S.alm.filter((x) => secAlm(x) !== 'envasadora' && catK(x) === 'alimento').sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es'));
+  const almTxt = (x) => x.nombre + (x.detalle ? ' ' + detTxt(x) : '') + ' — ' + (sinContar(x) ? 'sin contar' : 'quedan ' + fmtN(x.cantidad) + ' ' + (x.unidad || 'ud'));
+  const uDosisDe = (x) => x && /^l/i.test(String(x.unidad || '').trim()) ? 'l' : 'kg';
+  /* cuántos kg trae cada unidad del almacén (kg = 1; «sacos» con detalle «saco 20 kg» = 20); null si no se sabe (litros, ud…) */
+  function kgPorUd(x) {
+    const u = String((x && x.unidad) || '').trim().toLowerCase();
+    if (/^(kg|kilo)/.test(u)) return 1;
+    if (/^(g|gr|gramos?)$/.test(u)) return 0.001;
+    const m = String(((x && x.detalle) || '') + ' ' + ((x && x.nombre) || '')).replace(',', '.').match(/(\d+(?:\.\d+)?)\s*(kg|kilo)/i);
+    return m && Number(m[1]) > 0 ? Number(m[1]) : null;
+  }
+  function alimCalc(x, porCol, ncol) {
+    const total = Math.round((Number(porCol) || 0) * (Number(ncol) || 0) * 1000) / 1000;
+    const f = x && uDosisDe(x) === 'kg' ? kgPorUd(x) : null;
+    return { total, q: Math.round(total / (f || 1) * 1000) / 1000, uni: x ? (x.unidad || 'ud') : 'kg' };
+  }
+  function alimDoc(x, nombre, porCol, ncol) {
+    const u = uDosisDe(x);
+    return { alimentoId: x ? x.id : '', alimento: x ? x.nombre : (String(nombre || '').trim() || 'Alimento'), porColmena: porCol, colmenas: ncol, total: alimCalc(x, porCol, ncol).total, uDosis: u };
+  }
+  function alimResTxt(x, porCol, ncol, devol) {
+    if (!x) return almAlimentos().length ? 'Elige el alimento para restarlo del Almacén.' : 'No hay alimento en el Almacén (categoría «Alimento»): se anotará sin descontar.';
+    const c = alimCalc(x, porCol, ncol);
+    if (!(c.total > 0)) return 'Indica cuánto por colmena y cuántas colmenas.';
+    return 'Total: <b>' + fmtN(c.total) + ' ' + uDosisDe(x) + '</b>. ' + (sinContar(x) ? '«' + esc(x.nombre) + '» está sin contar en el Almacén: no se descontará.' : 'Se restan <b>' + fmtN(c.q) + ' ' + esc(c.uni) + '</b> de ' + esc(x.nombre) + ' (quedarán ' + fmtN(Math.max(0, (Number(x.cantidad) || 0) + (Number(devol) || 0) - c.q)) + ').');
+  }
+  /* q > 0 resta del almacén; q < 0 lo devuelve. Devuelve lo que se ha movido de verdad. */
+  async function alimMover(id, q) {
+    const x = S.alm.find((y) => y.id === id); if (!x || !q) return { real: 0, aviso: '' };
+    if (sinContar(x)) return { real: 0, aviso: '«' + x.nombre + '» está sin contar en el Almacén: no se ha descontado.' };
+    const antes = Number(x.cantidad) || 0;
+    let n = Math.round((antes - q) * 1000) / 1000, aviso = '';
+    if (n < 0) { aviso = 'En el almacén solo había ' + fmtN(antes) + ' ' + (x.unidad || '') + ' de ' + x.nombre + ': queda a 0.'; n = 0; }
+    x.cantidad = n; await S.store.update(ALM, x.id, { cantidad: n });
+    return { real: Math.round((antes - n) * 1000) / 1000, aviso };
+  }
+  /* aplica (o corrige, si se edita) el descuento de un registro de alimentación; guarda en el registro lo restado para poder devolverlo */
+  async function alimDescontar(doc, old) {
+    if (old && old.descId && old.descQ) await alimMover(old.descId, -old.descQ);
+    doc.descId = ''; doc.descQ = 0; doc.descUni = '';
+    const x = doc.alimentoId ? S.alm.find((y) => y.id === doc.alimentoId) : null;
+    if (!x) return '';
+    const m = await alimMover(x.id, alimCalc(x, doc.porColmena, doc.colmenas).q);
+    doc.descId = x.id; doc.descQ = m.real; doc.descUni = x.unidad || 'ud';
+    return m.aviso;
+  }
   async function alimPoner(id, n) {
     const c = S.col.find((x) => x.id === id); if (!c) return;
     n = Math.max(0, Math.round(Number(n) || 0));
@@ -2262,6 +2335,13 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
 
   function dyn(tipo, r) {
     r = r || {};
+    if (tipo === 'alimentacion') {
+      const L = almAlimentos(), x = L.find((y) => y.id === r.alimentoId);
+      return (L.length ? fld('f-alim', 'Alimento (del Almacén)', '<select id="f-alim">' + L.map((y) => '<option value="' + esc(y.id) + '"' + (y.id === r.alimentoId ? ' selected' : '') + '>' + esc(almTxt(y)) + '</option>').join('') + '</select>')
+        : '<p class="note">No hay alimento en el Almacén (categoría «Alimento»). Añádelo allí para que se descuente solo.</p>' + fld('f-alimn', 'Alimento', inp('f-alimn', 'text', r.alimento, 'autocomplete="off" placeholder="Apipasta"'))) +
+        '<div class="grid2">' + fld('f-dosis', 'Por colmena (kg o litros)', inp('f-dosis', 'number', r.porColmena, 'min="0" step="0.01" inputmode="decimal"')) + fld('f-acol', 'Colmenas alimentadas', inp('f-acol', 'number', r.colmenas, NUM)) + '</div>' +
+        '<p class="hint" id="f-alres">' + alimResTxt(x || L[0], r.porColmena, r.colmenas, r.descId && r.descId === (x || L[0] || {}).id ? r.descQ : 0) + (r.fecha ? ' Si cambias las cantidades, el almacén se corrige solo.' : '') + '</p>';
+    }
     if (tipo === 'inspeccion') return '<div class="grid2">' + fld('f-muestra', 'Colmenas revisadas', inp('f-muestra', 'number', r.muestra, NUM)) + fld('f-huerfanas', 'Huérfanas (sin reina)', inp('f-huerfanas', 'number', r.huerfanas == null ? 0 : r.huerfanas, NUM)) + '</div>' +
       '<div class="grid2">' + fld('f-cria', 'Cría', '<select id="f-cria">' + opts(CRIA, r.cria || 'Buena') + '</select>') + fld('f-reservas', 'Reservas', '<select id="f-reservas">' + opts(RESERVAS, r.reservas || 'Justas') + '</select>') + '</div>' +
       fld('f-varroa', 'Varroa (% de abejas con ácaro)', inp('f-varroa', 'number', r.varroa, 'min="0" max="100" step="0.1" inputmode="decimal"'), 'Opcional');
@@ -2299,7 +2379,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     const cid = r ? r.asentamientoId : (s.asentamientoId || (S.col[0] && S.col[0].id) || '');
     if (!S.col.length) return head('Nuevo registro', 'Primero un asentamiento') + '<p class="hint">Los registros se guardan dentro de un asentamiento. Añade el primero para empezar.</p><button class="btn primary" data-act="new-col">Añadir asentamiento</button>';
     const c = findCol(cid);
-    const rr = r || (tipo === 'traslado' ? { origen: c ? c.nombre : '', ncol: c ? c.colmenas : '' } : {});
+    const rr = r || (tipo === 'traslado' ? { origen: c ? c.nombre : '', ncol: c ? c.colmenas : '' } : tipo === 'alimentacion' ? { colmenas: c ? c.colmenas : '' } : {});
     return head(r ? 'Editar registro' : 'Nuevo registro', r ? TIPOS[r.tipo] : 'Qué has hecho hoy') +
       '<form id="f-reg" data-form="reg" data-id="' + esc(s.id || '') + '" novalidate>' +
       '<fieldset class="seg s3" aria-label="Tipo de registro">' + Object.keys(TIPOS).map((k) => '<label><input type="radio" name="tipo" value="' + k + '"' + (k === tipo ? ' checked' : '') + (r ? ' disabled' : '') + '><span>' + TIPOS[k] + '</span></label>').join('') + '</fieldset>' +
@@ -2396,12 +2476,20 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
       if (tipo === 'baja' && aj && n > (Number(c.colmenas) || 0)) return showErr('f-err', 'El asentamiento solo tiene ' + (Number(c.colmenas) || 0) + ' colmenas.');
       const ajustado = aj || (old ? !!old.ajustado : false);
       extra = tipo === 'baja' ? { n, causa: val('f-causa'), ajustado } : { n, metodo: val('f-metodo'), ajustado };
+    } else if (tipo === 'alimentacion') {
+      const x = val('f-alim') ? S.alm.find((y) => y.id === val('f-alim')) : null, dosis = num('f-dosis'), nc = num('f-acol');
+      if (!x && !val('f-alimn')) return showErr('f-err', 'Elige el alimento.');
+      if (dosis == null || dosis <= 0) return showErr('f-err', 'Indica cuánto alimento por colmena.');
+      if (nc == null || nc < 1 || Math.floor(nc) !== nc) return showErr('f-err', 'Indica cuántas colmenas se han alimentado, con un número entero.');
+      extra = alimDoc(x, val('f-alimn'), dosis, nc);
     }
     const nuevoDest = extra._nuevo, destAct = extra._dest; delete extra._nuevo; delete extra._dest;
     const doc = Object.assign({ tipo, asentamientoId: cid, asentamientoNombre: c.nombre, fecha, notas: val('f-notas'), ts: old ? (old.ts || Date.now()) : Date.now() }, extra);
     if (old) { if (old.guia) doc.guia = old.guia; if (old.guiaNum) doc.guiaNum = old.guiaNum; }
     const rid = id || S.store.newId();
+    let avisoAl = '';
     const ok = await run(async () => {
+      if (tipo === 'alimentacion') avisoAl = await alimDescontar(doc, old);
       await S.store.set(REG, rid, doc);
       if (tipo === 'traslado' && !old) {
         await S.store.update(COL, cid, { colmenas: Math.max(0, (Number(c.colmenas) || 0) - extra.n) });
@@ -2418,8 +2506,8 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
         await S.store.update(COL, cid, { colmenas: Math.max(0, (Number(c.colmenas) || 0) + delta) });
         await S.store.set(CFG, 'main', cfgDoc({ total: Math.max(0, S.cfg.total + delta) }));
       }
-    }, id ? 'Cambios guardados' : 'Registro guardado');
-    if (ok) closeSheet();
+    }, id ? 'Cambios guardados' : (tipo === 'alimentacion' && doc.descQ ? 'Registro guardado y ' + fmtN(doc.descQ) + ' ' + doc.descUni + ' de ' + doc.alimento + ' restados del almacén' : 'Registro guardado'));
+    if (ok) { closeSheet(); if (avisoAl) setTimeout(() => toast(avisoAl), 2500); }
   }
 
   async function guardarCol(form) {
@@ -4117,10 +4205,10 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     else if (a === 'ocultar-instalar') { try { localStorage.setItem(KEY_INSTALAR, '1'); } catch (e) { /* sin almacenamiento */ } render(); }
     else if (a === 'borrar-ejemplos') borrarEjemplos();
     else if (a === 'ask-del-col') confirmZone('Se elimina el asentamiento. Sus registros se conservan en el diario.', 'del-col', S.sheet.id);
-    else if (a === 'ask-del-reg') confirmZone('Se elimina este registro del diario.', 'del-reg', d.id);
+    else if (a === 'ask-del-reg') { const r = S.reg.find((x) => x.id === d.id); confirmZone(r && r.tipo === 'alimentacion' && r.descQ ? 'Se elimina este registro del diario y se devuelven al almacén ' + fmtN(r.descQ) + ' ' + (r.descUni || '') + ' de ' + (r.alimento || 'alimento') + '.' : 'Se elimina este registro del diario.', 'del-reg', d.id); }
     else if (a === 'cancel-del') drawSheet(false);
     else if (a === 'del-col') run(() => S.store.del(COL, d.id), 'Asentamiento eliminado').then((ok) => { if (ok) closeSheet(); });
-    else if (a === 'del-reg') run(() => S.store.del(REG, d.id), 'Registro eliminado').then((ok) => { if (ok) closeSheet(); });
+    else if (a === 'del-reg') run(async () => { const r = S.reg.find((x) => x.id === d.id); if (r && r.tipo === 'alimentacion' && r.descId && r.descQ) await alimMover(r.descId, -r.descQ); await S.store.del(REG, d.id); }, 'Registro eliminado').then((ok) => { if (ok) closeSheet(); });
   });
   document.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -4144,7 +4232,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     if (t.id === 'f-metodo') { const w = document.getElementById('f-med-wrap'); if (w) w.hidden = t.value !== 'autorizado'; }
     if (t.name === 'tipo' && t.closest('#f-reg')) {
       const c = findCol(val('f-col'));
-      document.getElementById('dyn').innerHTML = dyn(t.value, t.value === 'traslado' ? { origen: c ? c.nombre : '', ncol: c ? c.colmenas : '' } : {});
+      document.getElementById('dyn').innerHTML = dyn(t.value, t.value === 'traslado' ? { origen: c ? c.nombre : '', ncol: c ? c.colmenas : '' } : t.value === 'alimentacion' ? { colmenas: c ? c.colmenas : '' } : {});
     } else if (t.dataset && t.dataset.act === 'ruta-toggle') {
       const R = rutaCalc(), set = R.sel.slice(), i = set.indexOf(t.dataset.id);
       if (t.checked && i < 0) set.push(t.dataset.id); else if (!t.checked && i >= 0) set.splice(i, 1);
@@ -4179,6 +4267,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
       const o = document.getElementById('origen-txt'); const c = findCol(t.value);
       if (o) o.textContent = c ? c.nombre : '';
       const nt = document.getElementById('f-ntras'); if (nt) nt.value = c && c.colmenas != null ? c.colmenas : '';
+      const na = document.getElementById('f-acol'); if (na && !document.querySelector('#f-reg[data-id]:not([data-id=""])')) { na.value = c && c.colmenas != null ? c.colmenas : ''; alimRefrescar(); }
     } else if (t.id === 'm-file') {
       const f = t.files && t.files[0], id = t.dataset.id; t.value = '';
       if (!f) return;
@@ -4227,6 +4316,20 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     if (!sinContar(x) && n === Number(x.cantidad)) return;
     run(() => S.store.update(ALM, x.id, { cantidad: n }));
   }
+  function alimRefrescar(t) {
+    const m = t && t.id ? t.id.match(/^d(\d+)-(alim|porColmena|n)$/) : null;
+    if (m) {
+      const i = m[1], h = document.getElementById('d' + i + '-alres'); if (!h) return;
+      const g = (k) => (document.getElementById('d' + i + '-' + k) || {}).value;
+      h.innerHTML = alimResTxt(S.alm.find((y) => y.id === g('alim')), Number(String(g('porColmena') || '').replace(',', '.')), Number(g('n')));
+      return;
+    }
+    const h = document.getElementById('f-alres'); if (!h) return;
+    const x = S.alm.find((y) => y.id === val('f-alim')) || null, fr = document.getElementById('f-reg');
+    const old = fr && fr.dataset.id ? S.reg.find((r) => r.id === fr.dataset.id) : null;
+    h.innerHTML = alimResTxt(x, num('f-dosis'), num('f-acol'), old && x && old.descId === x.id ? old.descQ : 0);
+  }
+  ['input', 'change'].forEach((ev) => document.addEventListener(ev, (e) => { const t = e.target; if (t && t.id && /^(f-alim|f-dosis|f-acol|d\d+-(alim|porColmena|n))$/.test(t.id)) alimRefrescar(t); }));
   document.addEventListener('input', (e) => {
     const t = e.target;
     if (t && t.id === 'ia-in') S.ia.draft = t.value;
