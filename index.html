@@ -3500,10 +3500,10 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
   setInterval(revisarRecordatorios, 60e3);
   function viewPedidos() {
     const fe = S.filtroPed || 'abiertos';
-    const l = S.ped.filter((p) => fe === 'todos' || (fe === 'abiertos' ? (!p.estado || p.estado === 'nuevo' || p.estado === 'preparado') : p.estado === fe))
+    const l = S.ped.filter((p) => fe === 'todos' || (fe === 'abiertos' ? (!p.estado || p.estado === 'nuevo' || p.estado === 'preparado') : fe === 'porcobrar' ? p.estado !== 'cancelado' && !p.cobrado : p.estado === fe))
       .sort((a, b) => String(b.fecha || '').localeCompare(String(a.fecha || '')) || (Number(b.num) || 0) - (Number(a.num) || 0));
     const sinCobrar = S.ped.filter((p) => p.estado !== 'cancelado' && !p.cobrado);
-    const chips = [['abiertos', 'Abiertos'], ['enviado', 'Enviados'], ['entregado', 'Entregados'], ['cancelado', 'Cancelados'], ['todos', 'Todos']].map((c) => '<button class="chip" data-act="filtro-ped" data-v="' + c[0] + '" aria-pressed="' + (fe === c[0]) + '">' + c[1] + '</button>').join('');
+    const chips = [['abiertos', 'Abiertos'], ['porcobrar', '💶 Por cobrar'], ['enviado', 'Enviados'], ['entregado', 'Entregados'], ['cancelado', 'Cancelados'], ['todos', 'Todos']].map((c) => '<button class="chip" data-act="filtro-ped" data-v="' + c[0] + '" aria-pressed="' + (fe === c[0]) + '">' + c[1] + '</button>').join('');
     return '<div class="stack">' + cabEnv(S.ped.length + ' ' + plural(S.ped.length, 'pedido', 'pedidos')) +
       '<div class="actions"><button class="btn primary" data-act="new-ped">+ Nuevo pedido</button></div>' +
       '<dl class="facts-row"><div><dt>Abiertos</dt><dd>' + pedAbiertos() + '</dd></div><div><dt>Sin cobrar</dt><dd>' + sinCobrar.length + '</dd></div><div><dt>Pendiente de cobro</dt><dd style="font-size:1.2rem">' + eur(sinCobrar.reduce((a, p) => a + totalPed(p), 0)) + '</dd></div></dl>' +
@@ -3530,7 +3530,9 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     const sig = S.ped.reduce((m, p) => Math.max(m, Number(p.num) || 0), 0) + 1;
     const v = x || { num: sig, fecha: hoy(), estado: 'nuevo', canal: 'Cliente directo', lineas: [{}] };
     const clientes = Array.from(new Set(S.ped.map((p) => p.cliente).concat(S.ing.map((i) => i.cliente)).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'es'));
-    return head('Pedido nº ' + v.num, x ? (x.cliente || 'Editar pedido') : 'Nuevo pedido') + '<form data-form="ped" data-id="' + esc(s.id || '') + '" data-num="' + esc(v.num) + '" novalidate>' +
+    return head('Pedido nº ' + v.num, x ? (x.cliente || 'Editar pedido') : 'Nuevo pedido') +
+      (x && !x.cobrado && x.estado !== 'cancelado' ? '<div class="actions"><button class="btn primary" data-act="ped-cobrado" data-id="' + esc(x.id) + '">💶 Marcar como cobrado</button></div>' + (x.facturaId ? '<p class="hint">Viene de una factura emitida: también quedará cobrada.</p>' : '') : '') +
+      '<form data-form="ped" data-id="' + esc(s.id || '') + '" data-num="' + esc(v.num) + '" novalidate>' +
       fld('p-cli', 'Cliente', inp('p-cli', 'text', v.cliente, 'list="dl-pcli" autocomplete="off"')) + '<datalist id="dl-pcli">' + clientes.map((c) => '<option value="' + esc(c) + '">').join('') + '</datalist>' +
       '<div class="grid2">' + fld('p-tel', 'Teléfono o correo', inp('p-tel', 'text', v.contacto, 'autocomplete="off"'), 'Opcional') + fld('p-canal', 'Canal', '<select id="p-canal">' + opts(CANALES, v.canal) + '</select>') + '</div>' +
       fld('p-dir', 'Dirección de entrega', inp('p-dir', 'text', v.direccion, 'autocomplete="off"'), 'Opcional') +
@@ -3579,6 +3581,8 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     if (old && old.descontado) for (const l of old.lineasDesc || []) await ajustarTarros(l.fid, l.v, l.n);
     if (servido(estado)) { for (const l of lineas) { const hecho = await ajustarTarros(l.fid, l.v, -l.n); if (hecho) doc.lineasDesc.push({ fid: l.fid, v: l.v, n: -hecho }); } doc.descontado = true; }
     if (old && old.ingIds && old.ingIds.length && !cobrado) for (const i of old.ingIds) await S.store.del(ING, i);
+    if (old && old.facturaId && !doc.facturaId) doc.facturaId = old.facturaId;
+    if (doc.facturaId && (!old || !!old.cobrado !== !!cobrado)) await pedSyncFac(doc, cobrado);
     if (cobrado && estado !== 'cancelado') {
       const cambio = !old || !old.cobrado || JSON.stringify(old.lineas) !== JSON.stringify(lineas) || old.cliente !== doc.cliente;
       if (old && old.ingIds && old.ingIds.length && !cambio) doc.ingIds = old.ingIds;
@@ -4296,8 +4300,13 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
   function facSistemaEmit() {
     return 'Eres el lector de facturas de SORILLO Miel Artesanal, una empresa de apicultura y envasado de miel en España. ' +
       'Los archivos adjuntos son una factura EMITIDA por SORILLO (vendedor) a un cliente. Lee los datos DEL CLIENTE (no los de SORILLO) y devuelve SOLO un JSON con esta forma:\n' +
-      '{"cliente":"","nif":"NIF del cliente","numero":"","fecha":"AAAA-MM-DD","base":número o null,"iva":número o null,"total":número,"lineas":[{"descripcion":"","cantidad":número o null,"unidad":"","importe":número o null}],"dudas":[""]}\n' +
-      'total = importe total con IVA. Números con punto decimal, sin €. Si algo no se lee, ponlo en dudas (en español). Si un dato no aparece, null o "".';
+      '{"cliente":"","nif":"NIF del cliente","numero":"","fecha":"AAAA-MM-DD","base":número o null,"iva":número o null,"total":número,"lineas":[{"descripcion":"","cantidad":número o null,"unidad":"","importe":número o null,"formatoId":"id exacto de FORMATOS o \\"\\"","variedad":"","tarros":número entero o null}],"dudas":[""]}\n' +
+      'total = importe total con IVA. Números con punto decimal, sin €. Si algo no se lee, ponlo en dudas (en español). Si un dato no aparece, null o "".\n' +
+      'Para cada línea que sea miel o polen envasado: formatoId = el id del formato de FORMATOS que corresponde al tamaño (miel 45 g, 250 g, 500 g, 1 kg, 2 kg, 5 kg; polen seco 20 g, 125 g, 220 g), variedad = una de VARIEDADES y tarros = número de tarros o botes. Si la línea no es un tarro (portes, cajas, otros), formatoId "" y tarros null.';
+  }
+  function facContextoEmit() {
+    return 'FORMATOS (id | nombre | producto | gramos):\n' + (S.fmt.slice().sort(ordFmt).map((f) => f.id + ' | ' + f.nombre + ' | ' + (f.prod || 'miel') + ' | ' + gFmt(f)).join('\n') || '(ninguno)') +
+      '\nVARIEDADES: ' + CATALOGO.map((c) => c[0]).join(', ') + ' (miel); Seco, Fresco (polen)\nHOY: ' + hoy();
   }
   function facContexto() {
     return 'ARTÍCULOS DEL ALMACÉN (id | nombre | sección | tipo | unidad):\n' + (almOrden().map((x) => x.id + ' | ' + almNombre(x) + ' | ' + secAlm(x) + ' | ' + catK(x) + ' | ' + (x.unidad || 'ud')).join('\n') || '(vacío)') +
@@ -4312,22 +4321,20 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
       const alm = x ? x.id : (l.nuevoArticulo ? 'nuevo' : '');
       return { desc: String(l.descripcion || ''), cant: nOrNull(l.cantidad), uniF: String(l.unidad || ''), imp: nOrNull(l.importe),
         cat: CAT_GAS.indexOf(l.categoriaGasto) >= 0 ? l.categoriaGasto : 'Otros', alm, nom: String(l.nuevoArticulo || ''), tipo,
-        q: nOrNull(l.cantidadAlmacen), uni: x ? (x.unidad || 'ud') : (UNIDADES.some((u) => u[0] === l.unidadAlmacen) ? l.unidadAlmacen : 'ud') };
+        q: nOrNull(l.cantidadAlmacen), uni: x ? (x.unidad || 'ud') : (UNIDADES.some((u) => u[0] === l.unidadAlmacen) ? l.unidadAlmacen : 'ud'),
+        fid: findFmt(l.formatoId) ? l.formatoId : '', v: l.variedad ? vCat(String(l.variedad)) : '', n: nOrNull(l.tarros) > 0 ? Math.round(nOrNull(l.tarros)) : null };
     });
     const f = /^\d{4}-\d{2}-\d{2}$/.test(j.fecha || '') ? j.fecha : hoy();
     return { proveedor: String(j.proveedor || j.cliente || ''), nif: String(j.nif || ''), numero: String(j.numero || ''), fecha: f, base: nOrNull(j.base), iva: nOrNull(j.iva), total: nOrNull(j.total),
-      lineas, dudas: (Array.isArray(j.dudas) ? j.dudas : []).filter(Boolean).map(String), gasto: true, almacen: true, anotarIng: false };
+      lineas, dudas: (Array.isArray(j.dudas) ? j.dudas : []).filter(Boolean).map(String), gasto: true, almacen: true, anotarIng: false, pedido: true };
   }
   /* Factura adjuntada desde el asistente: abre la hoja de facturas y la lee directamente.
      Si la IA ve que la ha emitido SORILLO (es una venta), la vuelve a leer como factura emitida. */
   async function iagFactura(files) {
     if (S.soloCampo) return;
-    S.iag.msgs.push({ role: 'model', text: '🧾 Leo la factura y te enseño lo que voy a anotar (almacén, gastos y ficha de la factura). Revísalo y pulsa Guardar.' });
-    openSheet({ type: 'fac', paso: 'subir', archivos: [], tipo: 'recibida', desdeIag: true });
+    S.iag.msgs.push({ role: 'model', text: '🧾 Elige si la factura es una venta vuestra o una compra. La leo y te enseño lo que voy a anotar antes de guardar nada.' });
+    openSheet({ type: 'fac', paso: 'subir', archivos: [], tipo: 'recibida', desdeIag: true, elegir: true });
     await facAnadirArchivos(files);
-    const s = S.sheet; if (!s || s.type !== 'fac' || !s.archivos.length) return;
-    await facLeerIA();
-    if (S.sheet === s && s.paso === 'revisar' && s.tipo === 'recibida' && /sorillo/i.test((s.datos && s.datos.proveedor) || '')) { s.tipo = 'emitida'; await facLeerIA(); }
   }
   async function facLeerIA() {
     const s = S.sheet; if (!s || s.type !== 'fac') return;
@@ -4336,7 +4343,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     s.paso = 'leyendo'; s.err = ''; drawSheet(false);
     try {
       const emit = s.tipo === 'emitida';
-      const parts = [{ text: (emit ? 'HOY: ' + hoy() : facContexto()) + '\n\nLee esta factura y devuelve el JSON.' }].concat(s.archivos.map((a) => ({ inlineData: { mimeType: a.tipo, data: a.b64 } })));
+      const parts = [{ text: (emit ? facContextoEmit() : facContexto()) + '\n\nLee esta factura y devuelve el JSON.' }].concat(s.archivos.map((a) => ({ inlineData: { mimeType: a.tipo, data: a.b64 } })));
       let t = await window.SORILLO_IA.leer(parts, (emit ? facSistemaEmit() : facSistema()) + iaSaberTxt());
       t = String(t || '').replace(/^```(json)?/i, '').replace(/```\s*$/, '').trim();
       const j = JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1));
@@ -4353,9 +4360,11 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     const s = S.sheet, D = s && s.datos; if (!D || !document.getElementById('fh-total')) return D;
     D.proveedor = val('fh-prov'); D.nif = val('fh-nif'); D.numero = val('fh-num'); D.fecha = val('fh-fecha'); D.total = num('fh-total'); D.base = num('fh-base'); D.iva = num('fh-iva');
     D.gasto = !!(document.getElementById('fh-gas') || {}).checked; D.almacen = !!(document.getElementById('fh-alm') || {}).checked; D.anotarIng = !!(document.getElementById('fh-ing') || {}).checked;
+    if (document.getElementById('fh-ped')) D.pedido = document.getElementById('fh-ped').checked;
     D.lineas.forEach((l, i) => {
       l.desc = val('fl-desc-' + i); l.imp = num('fl-imp-' + i); l.cat = val('fl-cat-' + i) || 'Otros'; l.alm = val('fl-alm-' + i);
       l.nom = val('fl-nom-' + i); l.tipo = val('fl-tipo-' + i) || 'material:otro'; l.q = num('fl-q-' + i); l.uni = val('fl-uni-' + i) || 'ud';
+      if (document.getElementById('fl-fmt-' + i)) { l.fid = val('fl-fmt-' + i); l.v = val('fl-var-' + i); const n = num('fl-n-' + i); l.n = n > 0 ? Math.round(n) : null; }
       const x = S.alm.find((y) => y.id === l.alm); if (x) l.uni = x.unidad || 'ud';
     });
     return D;
@@ -4363,7 +4372,11 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
   function facLineaEmitHtml(l, i) {
     return '<div class="fac-lin" data-i="' + i + '"><div class="fac-lin-h"><b>Línea ' + (i + 1) + '</b><button type="button" class="link" data-act="fac-quitar" data-i="' + i + '">Quitar</button></div>' +
       fld('fl-desc-' + i, 'Concepto', inp('fl-desc-' + i, 'text', l.desc, 'autocomplete="off"'), l.cant != null || l.uniF ? 'En la factura: ' + esc(fmtN(l.cant) + ' ' + l.uniF) : '') +
-      fld('fl-imp-' + i, 'Importe (€)', inp('fl-imp-' + i, 'number', l.imp, 'step="0.01" inputmode="decimal"')) + '</div>';
+      fld('fl-imp-' + i, 'Importe (€)', inp('fl-imp-' + i, 'number', l.imp, 'step="0.01" inputmode="decimal"')) +
+      '<div class="grid3">' + fld('fl-fmt-' + i, 'Formato', '<select id="fl-fmt-' + i + '"><option value="">— No es un tarro —</option>' + opcFmt(l.fid) + '</select>') +
+      fld('fl-var-' + i, 'Miel o polen', inp('fl-var-' + i, 'text', l.v, 'list="dl-evar" autocomplete="off" placeholder="Encina, bosque…"')) +
+      fld('fl-n-' + i, 'Tarros', inp('fl-n-' + i, 'number', l.n, 'min="0" step="1" inputmode="numeric"')) + '</div>' +
+      (l.fid && l.v ? (() => { const t = S.tar.find((y) => y.id === tarId(l.fid, l.v)), hay = t ? Number(t.cantidad) || 0 : 0; return '<p class="hint">En Existencias hay ' + hay + ' ' + plural(hay, 'tarro', 'tarros') + (l.n > hay ? ' · <b>no llegan para esta venta</b>' : '') + '.</p>'; })() : '') + '</div>';
   }
   function facLineaHtml(l, i) {
     const x = S.alm.find((y) => y.id === l.alm);
@@ -4384,6 +4397,13 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     if (s.paso === 'leyendo') return head('Factura', 'Leyendo la factura…') + '<p class="hint">🤖 La IA está leyendo ' + s.archivos.length + ' ' + plural(s.archivos.length, 'archivo', 'archivos') + '. Tarda unos segundos.</p><div class="fac-spin" aria-hidden="true"></div>';
     const emit = s.tipo === 'emitida';
     if (s.paso !== 'revisar') {
+      if (s.elegir) return head('Factura', '¿Es una venta o una compra?') +
+        '<p class="hint">Elige qué es esta factura y la IA la lee. Antes de guardar te enseña lo que va a anotar.</p>' +
+        '<div class="actions"><button class="btn primary" data-act="fac-elige" data-v="emitida"' + (s.archivos.length ? '' : ' disabled') + '>💶 Venta nuestra</button><button class="btn primary" data-act="fac-elige" data-v="recibida"' + (s.archivos.length ? '' : ' disabled') + '>🛒 Compra (va a Gastos)</button></div>' +
+        '<p class="hint"><b>Venta:</b> descuenta los tarros de Existencias y crea un pedido entregado y por cobrar. <b>Compra:</b> se anota en Gastos y, si llega material, en el Almacén.</p>' +
+        (s.archivos.length ? '<div class="fac-prev">' + s.archivos.map((a, i) => '<div class="fac-th">' + (a.prev ? '<img src="' + a.prev + '" alt="Hoja ' + (i + 1) + '">' : '<span>📄 ' + esc(a.nombre) + '</span>') + '<button type="button" class="x" data-act="fac-quitar-arch" data-i="' + i + '" aria-label="Quitar">×</button></div>').join('') + '</div>' : '') +
+        '<div class="actions"><label class="btn fac-file">📎 Añadir otra hoja<input type="file" id="fac-file" accept="image/*,application/pdf" multiple hidden></label></div>' +
+        (s.err ? '<p class="err">' + esc(s.err) + '</p>' : '');
       return head(emit ? 'Factura emitida (venta)' : 'Factura recibida (compra)', 'Añadir una factura') +
         '<p class="hint">Haz una foto a la factura (si tiene varias hojas, una foto por hoja) o elige el PDF. La IA la lee y te enseña lo que va a anotar antes de guardar nada. Entra en la carpeta «' + (emit ? 'Sin cobrar' : 'Sin pagar') + '».</p>' +
         '<div class="actions"><label class="btn primary fac-file">📷 Hacer foto<input type="file" id="fac-foto" accept="image/*" capture="environment" hidden></label>' +
@@ -4396,6 +4416,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     const dup = D.numero && S.fac.find((f) => facEmit(f) === emit && keyN(f.numero) === keyN(D.numero) && (emit || keyN(f.proveedor) === keyN(D.proveedor)));
     const suma = D.lineas.reduce((a, l) => a + (Number(l.imp) || 0), 0);
     return head(emit ? 'Factura emitida (venta)' : 'Factura recibida (compra)', 'Revisa antes de guardar') +
+      (s.desdeIag ? '<p><button type="button" class="link" data-act="fac-elige" data-v="' + (emit ? 'recibida' : 'emitida') + '">↔ No, es una ' + (emit ? 'compra' : 'venta nuestra') + ': volver a leerla</button></p>' : '') +
       (D.dudas.length ? '<div class="note"><b>La IA tiene dudas:</b><ul>' + D.dudas.map((d) => '<li>' + esc(d) + '</li>').join('') + '</ul></div>' : '') +
       (dup ? '<p class="err">⚠️ Ya hay una factura nº ' + esc(dup.numero) + (emit ? ' para ' : ' de ') + esc(facNom(dup)) + ' del ' + esc(fmtCorta(dup.fecha)) + '. Si es la misma, no la guardes otra vez.</p>' : '') +
       '<form data-form="fac" novalidate>' +
@@ -4406,7 +4427,9 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
       '<div><button type="button" class="btn" data-act="fac-linea">＋ Añadir línea</button></div>' +
       (!emit && D.lineas.length && D.total && Math.abs(suma - D.total) > 0.05 ? '<p class="hint">Las líneas suman ' + eur(suma) + ' y el total es ' + eur(D.total) + ' (la diferencia suele ser el IVA). En Gastos se anota el <b>total</b>, repartido entre las categorías.</p>' : '') +
       '<h3>Qué hacer al guardar</h3>' + (emit
-        ? '<label class="chk"><input type="checkbox" id="fh-ing"' + (D.anotarIng ? ' checked' : '') + '>Al marcarla cobrada, anotar el total en Ingresos</label><p class="hint">Déjalo sin marcar si esta venta ya está en Pedidos (los pedidos cobrados ya crean su ingreso) para no contarla dos veces.</p>' +
+        ? dlVar() + '<label class="chk"><input type="checkbox" id="fh-ped"' + (D.pedido !== false ? ' checked' : '') + '>Descontar los tarros de Existencias y crear un pedido entregado y <b>por cobrar</b></label>' +
+          '<p class="hint">El pedido queda en Envasadora › Pedidos como «sin cobrar». Cuando os paguen, márcalo cobrado (en el pedido o con «✓ Cobrada» en la factura): se anota en Ingresos y los dos quedan cobrados.</p>' +
+          (D.pedido !== false ? '' : '<label class="chk"><input type="checkbox" id="fh-ing"' + (D.anotarIng ? ' checked' : '') + '>Al marcarla cobrada, anotar el total en Ingresos</label><p class="hint">Déjalo sin marcar si esta venta ya está en Pedidos (los pedidos cobrados ya crean su ingreso) para no contarla dos veces.</p>') +
           '<p class="hint">Se guarda en Facturas › Emitidas › <b>Sin cobrar</b>. Cuando os paguen, dale a «✓ Cobrada».</p>'
         : '<label class="chk"><input type="checkbox" id="fh-alm"' + (D.almacen ? ' checked' : '') + '>Sumar al Almacén lo que llega</label>' +
           '<label class="chk"><input type="checkbox" id="fh-gas"' + (D.gasto ? ' checked' : '') + '>Anotar en Gastos</label>' +
@@ -4420,6 +4443,17 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     if (!D.fecha) return showErr('fh-err', 'Indica la fecha de la factura.');
     const emit = s.tipo === 'emitida';
     if (emit) { D.almacen = false; D.gasto = false; }
+    const tarrosVenta = emit && D.pedido ? D.lineas.filter((l) => l.fid && findFmt(l.fid)) : [];
+    if (emit && D.pedido) {
+      for (const l of tarrosVenta) { if (!(l.n > 0)) return showErr('fh-err', 'Indica cuántos tarros son en «' + (l.desc || 'línea') + '».'); if (!l.v) return showErr('fh-err', 'Indica qué miel o polen es «' + (l.desc || 'línea') + '».'); }
+      if (!tarrosVenta.length) return showErr('fh-err', 'Para descontar tarros, elige el formato, la miel y los tarros de cada línea. Si no quieres crear pedido, desmarca la casilla.');
+      if (!s.forzar) {
+        const pide = {}; tarrosVenta.forEach((l) => { const k = tarId(l.fid, l.v); pide[k] = (pide[k] || 0) + l.n; });
+        const falta = Object.keys(pide).filter((k) => { const t = S.tar.find((y) => y.id === k); return (t ? Number(t.cantidad) || 0 : 0) < pide[k]; });
+        if (falta.length) { s.forzar = true; return showErr('fh-err', 'No hay tarros suficientes en Existencias para ' + falta.length + ' ' + plural(falta.length, 'producto', 'productos') + '. Pulsa otra vez «Guardar factura» para guardarla igualmente (esas existencias quedarán a 0).'); }
+      }
+      D.anotarIng = false;
+    }
     for (const l of D.lineas) if (l.alm && D.almacen) {
       if (!(l.q > 0)) return showErr('fh-err', 'Indica cuánto entra al almacén en «' + (l.desc || 'línea') + '», o elige «No va al almacén».');
       if (l.alm === 'nuevo' && !l.nom) return showErr('fh-err', 'Ponle nombre al artículo nuevo de «' + (l.desc || 'línea') + '».');
@@ -4461,16 +4495,24 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
         S.store.set(GAS, id, { tipo: 'variable', concepto: con, importe: c / 100, categoria: k, fecha: D.fecha, litros: null, frecuencia: null, notas: ref, facturaId: fid, ts: Date.now() });
       });
     }
-    const lineas = D.lineas.map((l) => ({ desc: l.desc, cant: l.cant, uniF: l.uniF, imp: l.imp, cat: l.cat }));
+    let pedidoId = null, pedNum = null;
+    if (tarrosVenta.length) {
+      const sumaImp = D.lineas.reduce((a, l) => a + (Number(l.imp) || 0), 0), k = sumaImp > 0 ? D.total / sumaImp : 1;
+      pedNum = S.ped.reduce((m, p) => Math.max(m, Number(p.num) || 0), 0) + 1; pedidoId = S.store.newId();
+      const pdoc = { num: pedNum, cliente: D.proveedor, contacto: '', direccion: '', canal: 'Cliente directo', fecha: D.fecha, estado: 'entregado', cobrado: false, notas: ref, recordatorio: '', facturaId: fid,
+        lineas: tarrosVenta.map((l) => ({ fid: l.fid, v: vCat(l.v), n: l.n, precio: l.imp != null ? Math.round(l.imp * k / l.n * 100) / 100 : null })), descontado: false, lineasDesc: [], ingIds: [], ts: Date.now() };
+      await pedAplicar(null, pdoc, pedidoId);
+    }
+    const lineas = D.lineas.map((l) => ({ desc: l.desc, cant: l.cant, uniF: l.uniF, imp: l.imp, cat: l.cat, fid: l.fid || '', v: l.v || '', n: l.n || null }));
     try {
       const meta = { tipo: emit ? 'emitida' : 'recibida', nif: D.nif, numero: D.numero, fecha: D.fecha, base: D.base, iva: D.iva, total: D.total, lineas, archivos, movs, gastoIds, por: (S.user && S.user.email) || '', ts: Date.now() };
-      if (emit) Object.assign(meta, { cliente: D.proveedor, cobrada: false, fechaCobro: null, anotarIng: !!D.anotarIng, ingresoId: null });
+      if (emit) Object.assign(meta, { cliente: D.proveedor, cobrada: false, fechaCobro: null, anotarIng: !!D.anotarIng, ingresoId: null, pedidoId });
       else Object.assign(meta, { proveedor: D.proveedor, pagada: false, fechaPago: null });
       await facPonerMeta(fid, meta);
     } catch (e) { toast('Se anotó en Almacén y Gastos, pero no se pudo guardar la ficha de la factura.'); }
     closeSheet();
-    toast('Factura guardada' + (movs.length ? ' · ' + movs.length + ' al almacén' : '') + (gastoIds.length ? ' · ' + gastoIds.length + ' ' + plural(gastoIds.length, 'gasto', 'gastos') : ''));
-    S.finTab = 'facturas'; S.facTipo = emit ? 'emitida' : 'recibida'; S.facCarp = 'pend'; if (secOf(S.view) === 'finanzas') render();
+    toast('Factura guardada' + (movs.length ? ' · ' + movs.length + ' al almacén' : '') + (gastoIds.length ? ' · ' + gastoIds.length + ' ' + plural(gastoIds.length, 'gasto', 'gastos') : '') + (pedidoId ? ' · pedido nº ' + pedNum + ' por cobrar' : ''));
+    S.finTab = 'facturas'; S.facTipo = emit ? 'emitida' : 'recibida'; S.facCarp = 'pend'; if (pedidoId) S.filtroPed = 'porcobrar'; if (secOf(S.view) === 'finanzas') render();
     if (!emit) { try { if (window.Notification && Notification.permission === 'default') Notification.requestPermission(); } catch (e) { /* sin notificaciones */ } }
   }
   function facFila(f) {
@@ -4515,10 +4557,24 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     }
     return '<div class="stack">' + cab + aviso + tipos + btn + carp + cuerpo + '</div>';
   }
+  /* Cobro de un pedido sin tocar los tarros: crea o borra sus ingresos */
+  async function pedCobro(p, v) {
+    const d = { cobrado: v };
+    if (v && p.estado !== 'cancelado' && !(p.ingIds || []).length) { d.ingIds = []; for (const g of ingresosDe(p, p.lineas || [])) { const iid = S.store.newId(); await S.store.set(ING, iid, g); d.ingIds.push(iid); } }
+    if (!v) { for (const i of p.ingIds || []) if (S.ing.some((y) => y.id === i)) await S.store.del(ING, i); d.ingIds = []; }
+    await S.store.update(PED, p.id, d);
+  }
+  /* Si el pedido viene de una factura, la factura queda cobrada o sin cobrar a la vez */
+  async function pedSyncFac(p, v) {
+    const f = p && p.facturaId && S.fac.find((x) => x.id === p.facturaId);
+    if (f && !!f.cobrada !== !!v) { try { await facActualizar(f.id, { cobrada: !!v, fechaCobro: v ? hoy() : null }); } catch (e) { /* sin conexión */ } }
+  }
   /* Marcar pagada / cobrada (o volver atrás) */
   async function facPagar(id, v) {
     const f = S.fac.find((x) => x.id === id); if (!f) return;
     const emit = facEmit(f), d = {};
+    const ped = emit && f.pedidoId && S.ped.find((y) => y.id === f.pedidoId);
+    if (ped && !!ped.cobrado !== !!v) { try { await pedCobro(ped, !!v); } catch (e) { toast('No se pudo cambiar el pedido. Revisa la conexión.'); return; } }
     if (emit) {
       d.cobrada = v; d.fechaCobro = v ? hoy() : null;
       if (v && f.anotarIng && !f.ingresoId) { const iid = S.store.newId(); await S.store.set(ING, iid, { producto: 'otro', variedad: 'Factura' + (f.numero ? ' nº ' + f.numero : ''), cliente: f.cliente || '', cantidad: 1, precio: Number(f.total) || 0, fecha: hoy(), notas: 'Cobro de la factura' + (f.numero ? ' nº ' + f.numero : ''), facturaId: f.id, ts: Date.now() }); d.ingresoId = iid; }
@@ -4585,6 +4641,8 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
       for (const m of (f.movs || [])) { const x = S.alm.find((y) => y.id === m.id); if (x && !sinContar(x)) await S.store.update(ALM, x.id, { cantidad: Math.max(0, Math.round(((Number(x.cantidad) || 0) - m.q) * 1000) / 1000) }); }
       for (const g of (f.gastoIds || [])) if (S.gas.some((y) => y.id === g)) await S.store.del(GAS, g);
       if (f.ingresoId && S.ing.some((y) => y.id === f.ingresoId)) await S.store.del(ING, f.ingresoId);
+      const p = f.pedidoId && S.ped.find((y) => y.id === f.pedidoId);
+      if (p) { if (p.descontado) for (const l of p.lineasDesc || []) await ajustarTarros(l.fid, l.v, l.n); for (const i of p.ingIds || []) if (S.ing.some((y) => y.id === i)) await S.store.del(ING, i); await S.store.del(PED, p.id); }
     }
     try { await facBorrarArch(f); await facBorrarMeta(id); closeSheet(); toast(deshacer ? 'Factura eliminada y anotaciones deshechas' : 'Factura eliminada'); if (!S.fbDb) render(); }
     catch (e) { toast('No se pudo eliminar. Revisa la conexión.'); }
@@ -4609,6 +4667,8 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     else if (a === 'fac-pagar') facPagar(d.id, !!d.v);
     else if (a === 'fac-ir') { ponerModo('fin'); S.finTab = 'facturas'; S.facTipo = 'recibida'; S.facCarp = 'pend'; render(); window.scrollTo(0, 0); }
     else if (a === 'fac-leer') facLeerIA();
+    else if (a === 'fac-elige') { const s0 = S.sheet; if (s0 && s0.type === 'fac' && s0.archivos.length) { s0.tipo = d.v === 'emitida' ? 'emitida' : 'recibida'; s0.elegir = false; s0.forzar = false; facLeerIA(); } }
+    else if (a === 'ped-cobrado') { const p0 = S.ped.find((y) => y.id === d.id); if (p0) run(async () => { await pedCobro(p0, true); await pedSyncFac(p0, true); }, '💶 Pedido cobrado: anotado en Ingresos').then((ok) => { if (ok) closeSheet(); }); }
     else if (a === 'fac-mano') { S.sheet.datos = facNormalizar({ lineas: [{}] }); S.sheet.datos.lineas[0].alm = ''; S.sheet.paso = 'revisar'; drawSheet(false); }
     else if (a === 'fac-quitar-arch') { S.sheet.archivos.splice(Number(d.i), 1); drawSheet(false); }
     else if (a === 'fac-linea') { const D = facLeerForm(); D.lineas.push({ desc: '', cant: null, uniF: '', imp: null, cat: 'Otros', alm: '', nom: '', tipo: 'material:otro', q: null, uni: 'ud' }); drawSheet(false); }
