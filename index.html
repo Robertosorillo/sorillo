@@ -2729,8 +2729,14 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
   const vmKey = (k) => { k = k.toLowerCase(); return /flores/.test(k) ? 'flores' : /polen|^seco$|^fresco$/.test(k) ? 'polen' : /nue/.test(k) ? 'nueces' : /pistach/.test(k) ? 'pistacho' : /trufa/.test(k) ? 'trufa' : k; };
   const vmDe = (t) => { VM_RE.lastIndex = 0; const m = VM_RE.exec(String(t || '')); VM_RE.lastIndex = 0; return m ? vmKey(m[1]) : ''; };
   const VM_SALTA = { SCRIPT: 1, STYLE: 1, OPTION: 1, SELECT: 1, TEXTAREA: 1, INPUT: 1 };
+  /* Los nombres de los asentamientos (colmenares) no se colorean aunque lleven «Encina», «Bosque»… (18/12/2026).
+     Solo se puede si el nombre lleva algo más que la palabra de la miel (p. ej. «La Encina»). */
+  const vmNomCol = () => (S.col || []).map((c) => String(c.nombre || '').trim()).filter((n) => { VM_RE.lastIndex = 0; const m = VM_RE.exec(n); VM_RE.lastIndex = 0; return m && m[0].length < n.length; }).sort((a, b) => b.length - a.length);
+  function vmLibre(t, noms) { const r = []; const tl = t.toLowerCase();
+    noms.forEach((n) => { const nl = n.toLowerCase(); let i = tl.indexOf(nl); while (i >= 0) { r.push([i, i + nl.length]); i = tl.indexOf(nl, i + 1); } }); return r; }
   function pintarMieles(root) {
     if (!root) return;
+    const noms = vmNomCol();
     const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: (n) => {
       const p = n.parentNode; if (!p || VM_SALTA[p.nodeName] || !VM_RE.test(n.nodeValue)) { VM_RE.lastIndex = 0; return NodeFilter.FILTER_REJECT; }
       VM_RE.lastIndex = 0;
@@ -2738,13 +2744,17 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
       return NodeFilter.FILTER_ACCEPT; } });
     const nodos = []; while (tw.nextNode()) nodos.push(tw.currentNode);
     nodos.forEach((n) => {
-      const t = n.nodeValue, fr = document.createDocumentFragment(); let ult = 0, m;
+      const t = n.nodeValue, fr = document.createDocumentFragment(); let ult = 0, m, hay = false;
+      const prot = noms.length ? vmLibre(t, noms) : [];
       VM_RE.lastIndex = 0;
       while ((m = VM_RE.exec(t))) {
+        if (prot.some((r) => m.index >= r[0] && m.index < r[1])) continue;
+        hay = true;
         if (m.index > ult) fr.appendChild(document.createTextNode(t.slice(ult, m.index)));
         const sp = document.createElement('span');
         sp.className = 'vm vm-' + vmKey(m[1]); sp.textContent = m[0]; fr.appendChild(sp); ult = m.index + m[0].length;
       }
+      if (!hay) return;
       if (ult < t.length) fr.appendChild(document.createTextNode(t.slice(ult)));
       n.parentNode.replaceChild(fr, n);
     });
