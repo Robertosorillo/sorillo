@@ -339,7 +339,8 @@ details.est + details.est { margin-top: 8px; }
 :root { --v-encina: #7a4a1f; --v-bosque: #1f5a2e; --v-retama: #9a6a00; --v-flores: #c2266f; --v-polen: #1d5fbf; --v-nueces: #c25a00; --v-pistacho: #6b8a1a; --v-trufa: #4f6578; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --v-encina: #d9a06b; --v-bosque: #6fc48a; --v-retama: #e3b341; --v-flores: #f28cbf; --v-polen: #7fb2ff; --v-nueces: #f5a25a; --v-pistacho: #b5d36a; --v-trufa: #a9bccb; } }
 :root[data-theme="dark"] { --v-encina: #d9a06b; --v-bosque: #6fc48a; --v-retama: #e3b341; --v-flores: #f28cbf; --v-polen: #7fb2ff; --v-nueces: #f5a25a; --v-pistacho: #b5d36a; --v-trufa: #a9bccb; }
-.vm-encina { color: var(--v-encina); } .vm-bosque { color: var(--v-bosque); } .vm-retama { color: var(--v-retama); } .vm-flores { color: var(--v-flores); } .vm-polen { color: var(--v-polen); } .vm-nueces { color: var(--v-nueces); } .vm-pistacho { color: var(--v-pistacho); } .vm-trufa { color: var(--v-trufa); }
+.vm-encina { color: var(--v-encina); } .vm-bosque { color: var(--v-bosque); } .vm-retama { color: var(--v-retama); } .vm-flores { color: var(--v-flores); } .vm-polen { color: var(--v-polen); }
+.vmrow { border-left: 4px solid var(--vc); } .vmrow .qty, .vmrow .qty small, .vmrow .step { color: var(--vc); } .vmrow .step { border-color: var(--vc); } .vm-nueces { color: var(--v-nueces); } .vm-pistacho { color: var(--v-pistacho); } .vm-trufa { color: var(--v-trufa); }
 /* informe del mes o del año */
 .inf-prev { margin-top: 14px; border: 1px solid var(--line); border-radius: 12px; padding: 14px; background: #fff; color: #1d1d1b; }
 .inf { font-size: .9rem; line-height: 1.4; color: #1d1d1b; }
@@ -2722,15 +2723,18 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     }
   }
 
-  /* Colorea los nombres de cada tipo de miel y el polen (Envasadora, Almacén, Finanzas y sus ventanas) */
-  const VM_RE = /\b((?:con )?(?:nueces|nuez|pistachos?|trufa)|encina|bosque|retama|mil ?flores|flores|polen|seco|fresco)\b/gi;
+  /* Colorea los nombres de cada tipo de miel y el polen en toda la app (18/12/2026).
+     «Seco» y «Fresco» solo con mayúscula (variedades de polen) o detrás de «polen», para no pintar «tiempo seco». */
+  const VM_RE = /\b((?:[Cc]on )?(?:[Nn]ueces|[Nn]uez|[Pp]istachos?|[Tt]rufa)|[Ee]ncina|[Bb]osque|[Rr]etama|[Mm]il ?[Ff]lores|[Ff]lores|[Pp]olen(?: [Ss]eco| [Ff]resco)?|Seco|Fresco|ENCINA|BOSQUE|RETAMA|FLORES|POLEN|NUECES|PISTACHOS?|TRUFA)\b/g;
+  const vmKey = (k) => { k = k.toLowerCase(); return /flores/.test(k) ? 'flores' : /polen|^seco$|^fresco$/.test(k) ? 'polen' : /nue/.test(k) ? 'nueces' : /pistach/.test(k) ? 'pistacho' : /trufa/.test(k) ? 'trufa' : k; };
+  const vmDe = (t) => { VM_RE.lastIndex = 0; const m = VM_RE.exec(String(t || '')); VM_RE.lastIndex = 0; return m ? vmKey(m[1]) : ''; };
   const VM_SALTA = { SCRIPT: 1, STYLE: 1, OPTION: 1, SELECT: 1, TEXTAREA: 1, INPUT: 1 };
   function pintarMieles(root) {
     if (!root) return;
     const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: (n) => {
       const p = n.parentNode; if (!p || VM_SALTA[p.nodeName] || !VM_RE.test(n.nodeValue)) { VM_RE.lastIndex = 0; return NodeFilter.FILTER_REJECT; }
       VM_RE.lastIndex = 0;
-      if (p.closest && p.closest('.vm, [aria-pressed="true"], .modo, [contenteditable]')) return NodeFilter.FILTER_REJECT;
+      if (p.closest && p.closest('.vm, [aria-pressed="true"], .modo, [contenteditable], svg, .leaflet-container')) return NodeFilter.FILTER_REJECT;
       return NodeFilter.FILTER_ACCEPT; } });
     const nodos = []; while (tw.nextNode()) nodos.push(tw.currentNode);
     nodos.forEach((n) => {
@@ -2738,23 +2742,31 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
       VM_RE.lastIndex = 0;
       while ((m = VM_RE.exec(t))) {
         if (m.index > ult) fr.appendChild(document.createTextNode(t.slice(ult, m.index)));
-        const k = m[1].toLowerCase(), sp = document.createElement('span');
-        sp.className = 'vm vm-' + (/flores/.test(k) ? 'flores' : /^(seco|fresco)$/.test(k) ? 'polen' : /nue/.test(k) ? 'nueces' : /pistach/.test(k) ? 'pistacho' : /trufa/.test(k) ? 'trufa' : k); sp.textContent = m[0]; fr.appendChild(sp); ult = m.index + m[0].length;
+        const sp = document.createElement('span');
+        sp.className = 'vm vm-' + vmKey(m[1]); sp.textContent = m[0]; fr.appendChild(sp); ult = m.index + m[0].length;
       }
       if (ult < t.length) fr.appendChild(document.createTextNode(t.slice(ult)));
       n.parentNode.replaceChild(fr, n);
     });
   }
-  const VM_HOJAS = { prd: 1, tar: 1, lote: 1, fmt: 1, ped: 1, ing: 1, valmiel: 1, alm: 1 };
+  /* Lo que se pinta después (mensajes del asistente, avisos, partes que se actualizan solas) también se colorea */
+  let vmObs = null;
+  function vigilarMieles() {
+    if (vmObs || !window.MutationObserver) return;
+    vmObs = new MutationObserver((muts) => { const vistos = new Set();
+      muts.forEach((m) => { if (m.type === 'characterData') { if (m.target.parentNode) vistos.add(m.target.parentNode); } else m.addedNodes.forEach((n) => vistos.add(n.nodeType === 3 ? n.parentNode : n)); });
+      vistos.forEach((n) => { if (n && n.nodeType === 1 && n.isConnected && !(n.closest && n.closest('.vm'))) pintarMieles(n); }); });
+    vmObs.observe(document.body, { childList: true, subtree: true, characterData: true });
+  }
   function render() {
     if (!S.loaded.col || !S.loaded.reg) { appEl.innerHTML = '<p class="muted">Abriendo el cuaderno…</p>'; return; }
     if (S.soloCampo && (S.modo !== 'campo' || secOf(S.view) === 'finanzas')) { S.modo = 'campo'; S.view = 'resumen'; }
     if (S.modo === 'fin') S.view = 'finanzas'; else if (S.view === 'finanzas') S.view = S.cuad || 'resumen';
     const env = S.modo === 'env', sec = env ? 'env' : secOf(S.view);
     pintarNav();
-    if (env) { appEl.innerHTML = modoBar() + viewEnvasadora(); pintarMieles(appEl); const ab0 = document.querySelector('.add'); if (ab0) ab0.hidden = true; const fb0 = document.querySelector('.iafab'); if (fb0) fb0.hidden = !iaListo(); return; }
+    if (env) { appEl.innerHTML = modoBar() + viewEnvasadora(); pintarMieles(appEl); vigilarMieles(); const ab0 = document.querySelector('.add'); if (ab0) ab0.hidden = true; const fb0 = document.querySelector('.iafab'); if (fb0) fb0.hidden = !iaListo(); return; }
     appEl.innerHTML = modoBar() + (sec === 'asent' ? viewAsent() : sec === 'almacen' ? viewAlmacen() : sec === 'finanzas' ? viewFinanzas() : subnav() + (S.view === 'asentamientos' ? viewAsentamientos() : S.view === 'diario' ? viewDiario() : S.view === 'movimientos' ? viewMovimientos() : S.view === 'alimentadores' ? viewAlimentadores() : viewResumen()));
-    if (sec === 'almacen' || sec === 'finanzas') pintarMieles(appEl);
+    pintarMieles(appEl); vigilarMieles();
     if (sec !== 'finanzas') document.querySelectorAll('.tab').forEach((t) => { if (t.dataset.sec === sec) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current'); });
     const ab = document.querySelector('.add'); if (ab) ab.hidden = sec !== 'cuaderno';
     const fab = document.querySelector('.iafab'); if (fab) fab.hidden = !iaListo();
@@ -2818,7 +2830,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     else if (s.type === 'valcol') body = sheetValCol();
     if (!body) { closeSheet(); return; }
     sheetEl.innerHTML = '<div class="scrim" data-act="close"></div><section class="panel" role="dialog" aria-modal="true" aria-labelledby="sh-title" tabindex="-1">' + body + '</section>';
-    if (VM_HOJAS[s.type]) pintarMieles(sheetEl.querySelector('.panel'));
+    pintarMieles(sheetEl.querySelector('.panel'));
     sheetEl.hidden = false; document.body.classList.add('lock');
     if (focus) { const p = sheetEl.querySelector('.panel'); if (p) p.focus(); }
     if (s.type === 'mov') pintarGuia();
@@ -3191,7 +3203,8 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
       delCat(f).forEach((v) => { if (!l.some((x) => canonVar(x.variedad) === v)) l.push(S.tar.find((y) => y.formatoId === f.id && canonVar(y.variedad) === v) || { id: tarId(f.id, v), formatoId: f.id, variedad: v, cantidad: 0, nuevo: true }); });
       return l.sort((a, b) => rangoV(a.variedad) - rangoV(b.variedad) || varTxt(a.variedad).localeCompare(varTxt(b.variedad), 'es')); };
     const fila = (x, nom) => { const st = Number(x.cantidad) || 0, r = res[x.id] || 0, disp = st - r, ex = ' data-fid="' + esc(x.formatoId) + '" data-v="' + esc(x.variedad) + '"';
-      return '<div class="item"><button class="item-main" data-act="edit-tar" data-id="' + esc(x.id) + '"' + ex + '><b>' + (nom ? '<span class="vm vm-polen">' + esc(nom) + '</span>' : esc(varTxt(x.variedad))) + '</b>' +
+      const vk = nom ? 'polen' : vmDe(canonVar(x.variedad));
+      return '<div class="item' + (vk ? ' vmrow" style="--vc: var(--v-' + vk + ')' : '') + '"><button class="item-main" data-act="edit-tar" data-id="' + esc(x.id) + '"' + ex + '><b>' + (nom ? '<span class="vm vm-polen">' + esc(nom) + '</span>' : esc(varTxt(x.variedad))) + '</b>' +
         (r ? '<span class="muted">' + r + ' en pedidos abiertos · disponibles ' + disp + '</span>' : '') + (disp < 0 ? '<span class="pill k-late"><i></i>Faltan ' + (-disp) + ' para los pedidos</span>' : st === 0 && !x.nuevo ? '<span class="pill k-late"><i></i>Agotado</span>' : '') + '</button>' +
         '<span class="qty">' + st + ' <small>tarros</small></span>' +
         '<button class="step" data-act="step-tar" data-id="' + esc(x.id) + '"' + ex + ' data-d="-1" aria-label="Restar un tarro">−1</button><button class="step" data-act="step-tar" data-id="' + esc(x.id) + '"' + ex + ' data-d="1" aria-label="Sumar un tarro">+1</button></div>'; };
