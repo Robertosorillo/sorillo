@@ -4341,7 +4341,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     }
     return out;
   }
-  async function facTrozosUrl(pre, a) {
+  async function facTrozosBlob(pre, a) {
     let b64 = '';
     for (let j = 0; j < a.partes; j++) {
       const id = pre + j;
@@ -4350,8 +4350,75 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     }
     const bin = atob(b64), u = new Uint8Array(bin.length);
     for (let k = 0; k < bin.length; k++) u[k] = bin.charCodeAt(k);
-    return URL.createObjectURL(new Blob([u], { type: a.tipo }));
+    return new Blob([u], { type: a.tipo });
   }
+  /* ---------- Enviar la factura como archivo (no como enlace) ----------
+     Las fotos se juntan en un PDF (una hoja por foto); un PDF se manda tal cual. Nombre: «Factura nº X - Proveedor.pdf». */
+  const nomArch = (t) => String(t || '').replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 90);
+  async function jpgsAPdf(blobs) {
+    const enc = new TextEncoder(), parts = [], offs = []; let len = 0;
+    const push = (x) => { const b = typeof x === 'string' ? enc.encode(x) : x; parts.push(b); len += b.length; };
+    const imgs = [];
+    for (const b of blobs) {
+      const u = URL.createObjectURL(b);
+      const im = await new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ko(new Error('foto')); i.src = u; });
+      URL.revokeObjectURL(u);
+      imgs.push({ w: im.naturalWidth, h: im.naturalHeight, d: new Uint8Array(await b.arrayBuffer()) });
+    }
+    const obj = (id, body) => { offs[id] = len; push(id + ' 0 obj\n'); body(); push('\nendobj\n'); };
+    push('%PDF-1.4\n');
+    obj(1, () => push('<< /Type /Catalog /Pages 2 0 R >>'));
+    obj(2, () => push('<< /Type /Pages /Count ' + imgs.length + ' /Kids [' + imgs.map((x, i) => (3 + 3 * i) + ' 0 R').join(' ') + '] >>'));
+    imgs.forEach((m, i) => {
+      const W = 595, H = Math.round(595 * m.h / m.w * 100) / 100, cs = 'q ' + W + ' 0 0 ' + H + ' 0 0 cm /Im' + i + ' Do Q';
+      obj(3 + 3 * i, () => push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + W + ' ' + H + '] /Resources << /XObject << /Im' + i + ' ' + (5 + 3 * i) + ' 0 R >> >> /Contents ' + (4 + 3 * i) + ' 0 R >>'));
+      obj(4 + 3 * i, () => push('<< /Length ' + cs.length + ' >>\nstream\n' + cs + '\nendstream'));
+      obj(5 + 3 * i, () => { push('<< /Type /XObject /Subtype /Image /Width ' + m.w + ' /Height ' + m.h + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + m.d.length + ' >>\nstream\n'); push(m.d); push('\nendstream'); });
+    });
+    const xref = len, tot = 3 + 3 * imgs.length;
+    push('xref\n0 ' + tot + '\n0000000000 65535 f \n' + Array.from({ length: tot - 1 }, (_, k) => String(offs[k + 1]).padStart(10, '0') + ' 00000 n \n').join(''));
+    push('trailer\n<< /Size ' + tot + ' /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF');
+    return new Blob(parts, { type: 'application/pdf' });
+  }
+  /* Junta una lista de archivos guardados en PDF(s) con el nombre dado */
+  async function aPdfs(lista, pre, nombre) {
+    const fotos = [], pdfs = [];
+    for (let i = 0; i < lista.length; i++) { const b = await facTrozosBlob(pre(lista[i], i), lista[i]); (lista[i].tipo === 'application/pdf' ? pdfs : fotos).push(b); }
+    const out = [];
+    if (fotos.length) out.push(await jpgsAPdf(fotos));
+    pdfs.forEach((b) => out.push(b));
+    return out.map((b, i) => new File([b], nombre + (out.length > 1 ? ' (' + (i + 1) + ')' : '') + '.pdf', { type: 'application/pdf' }));
+  }
+  const facNomEnvio = (f) => nomArch('Factura' + (f.numero ? ' nº ' + f.numero : '') + ' - ' + facNom(f) + (f.numero ? '' : ' ' + (f.fecha || '')));
+  async function facEnviar(id, conJust) {
+    const s = S.sheet, f = S.fac.find((x) => x.id === id); if (!s || !f || s.enviando) return;
+    if (S.fbDb && !navigator.onLine) { toast('Necesitas conexión para preparar la factura.'); return; }
+    s.enviando = true; s.envFiles = null; drawSheet(false);
+    let files = [];
+    try {
+      files = await aPdfs(f.archivos || [], (a, i) => f.id + '_' + i + '_', facNomEnvio(f));
+      if (conJust && facJust(f).length) files = files.concat(await aPdfs(facJust(f), (a) => f.id + '_j' + a.k + '_', nomArch('Justificante de pago - ' + facNomEnvio(f))));
+    } catch (e) { s.enviando = false; drawSheet(false); toast('No se pudo preparar la factura. Revisa la conexión.'); return; }
+    s.enviando = false;
+    if (S.sheet !== s) return;
+    if (!files.length) { drawSheet(false); toast('Esta factura no tiene archivo guardado.'); return; }
+    s.envFiles = files; drawSheet(false);
+    facCompartir(s);
+  }
+  /* Abre el menú de compartir del móvil (WhatsApp, correo…) con los PDF; en el ordenador, los descarga con su nombre */
+  function facCompartir(s) {
+    const files = s && s.envFiles; if (!files) return;
+    if (navigator.canShare && navigator.share && navigator.canShare({ files })) {
+      navigator.share({ files, title: files[0].name.replace(/\.pdf$/, '') }).then(() => { s.envFiles = null; if (S.sheet === s) drawSheet(false); })
+        .catch((e) => { if (e && e.name === 'AbortError') { s.envFiles = null; if (S.sheet === s) drawSheet(false); } else toast('Pulsa «📤 Enviar ahora» para elegir a quién mandarla.'); });
+      return;
+    }
+    files.forEach((fl, i) => setTimeout(() => { const u = URL.createObjectURL(fl), el = document.createElement('a'); el.href = u; el.download = fl.name; document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); }, i * 500));
+    toast('Descargado: «' + files[0].name + '»' + (files.length > 1 ? ' y ' + (files.length - 1) + ' más' : '') + '. Adjúntalo al correo o a WhatsApp.');
+    s.envFiles = null; drawSheet(false);
+  }
+  async function facTrozosUrl(pre, a) { return URL.createObjectURL(await facTrozosBlob(pre, a)); }
+
   async function facBorrarTrozos(pre, n) { for (let j = 0; j < n; j++) { const id = pre + j; if (S.fbDb) await S.fbDb.collection(FACA).doc(id).delete(); else delete facMem.arch[id]; } }
   async function facBajar(f, i) { const a = (f.archivos || [])[i]; return a ? facTrozosUrl(f.id + '_' + i + '_', a) : null; }
   async function facBorrarArch(f) {
@@ -4779,6 +4846,10 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
         (gas.length ? gas.map((g) => '<li>💶 Gasto: ' + esc(g.categoria) + ' · ' + eur(g.importe) + '</li>').join('') : (f.gastoIds || []).length ? '<li>💶 Gastos anotados (ya no están en la lista)</li>' : '') || '<li>Nada: solo se guardó en el fichero.</li>') + '</ul>') +
       ((f.archivos || []).length ? '<h3>Archivo</h3>' + (s.urls ? '<div class="fac-ver">' + s.urls.map((u, i) => u ? (f.archivos[i].tipo === 'application/pdf' ? '<a class="btn" href="' + u + '" target="_blank" rel="noopener" download="' + esc(f.archivos[i].nombre) + '">📄 Abrir ' + esc(f.archivos[i].nombre) + '</a>' : '<a href="' + u + '" target="_blank" rel="noopener" download="' + esc(f.archivos[i].nombre) + '"><img src="' + u + '" alt="Hoja ' + (i + 1) + ' de la factura"></a>') : '<p class="err">No se pudo abrir la hoja ' + (i + 1) + '.</p>').join('') + '</div>'
         : '<div class="actions"><button class="btn primary" data-act="fac-abrir" data-id="' + esc(f.id) + '"' + (s.cargando ? ' disabled' : '') + '>' + (s.cargando ? 'Abriendo…' : '📄 Ver la factura') + '</button></div>') : '') +
+      ((f.archivos || []).length ? '<h3>📤 Enviar</h3>' + (s.envFiles ? '<p class="hint">Listo: ' + s.envFiles.map((x) => '<b>' + esc(x.name) + '</b>').join(', ') + '</p><div class="actions"><button class="btn primary" data-act="fac-enviar-ya">📤 Enviar ahora</button></div>'
+        : '<div class="actions"><button class="btn" data-act="fac-enviar" data-id="' + esc(f.id) + '"' + (s.enviando ? ' disabled' : '') + '>' + (s.enviando ? 'Preparando el PDF…' : '📤 Enviar factura (PDF)') + '</button>' +
+          (facJust(f).length && !s.enviando ? '<button class="btn" data-act="fac-enviar" data-j="1" data-id="' + esc(f.id) + '">📤 Factura + justificante</button>' : '') + '</div>' +
+          '<p class="hint">Se manda el archivo con el nombre «' + esc(facNomEnvio(f)) + '.pdf», no un enlace. En el móvil se abre WhatsApp, el correo…; en el ordenador se descarga para adjuntarlo.</p>') : '') +
       (emit ? '' : facJustHtml(f, s)) +
       (subsDeFac(f.id).length ? '<p class="hint">📑 Incluida para justificar: <b>' + subsDeFac(f.id).map((x) => esc(x.nombre)).join(', ') + '</b> (Finanzas › Subvenciones). En Gastos cuenta una sola vez.</p>' : '') +
       (s.volver ? '<div class="actions"><button class="btn" data-act="sub-volver" data-id="' + esc(s.volver) + '">← Volver a la subvención</button></div>' : '') +
@@ -4906,6 +4977,8 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     else if (a === 'fac-ver') openSheet({ type: 'facver', id: d.id });
     else if (a === 'fac-abrir') facAbrir(d.id);
     else if (a === 'just-ver') justVer(d.k, d.id);
+    else if (a === 'fac-enviar') facEnviar(d.id, !!d.j);
+    else if (a === 'fac-enviar-ya') facCompartir(S.sheet);
     else if (a === 'just-del') { if (!d.ok) { t.dataset.ok = '1'; t.textContent = 'Pulsa otra vez para quitarlo'; t.classList.add('danger'); return; } if (d.k === 'gas') gasQuitarJust(d.id, Number(d.i)); else facQuitarJust(d.id, Number(d.i)); }
     else if (a === 'gas-quitar-just') { const s0 = S.sheet; if (s0 && s0.type === 'gas') { s0.justif.splice(Number(d.i), 1); gasJustNuevoPintar(); } }
     else if (a === 'fac-quitar-just') { const s0 = S.sheet; if (s0 && s0.type === 'fac') { facLeerForm(); s0.justif.splice(Number(d.i), 1); drawSheet(false); } }
