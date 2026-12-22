@@ -2593,7 +2593,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
         const sumaM = P.vars.filter((z) => (z.fecha || '').slice(0, 7) === m).reduce((a, z) => a + (Number(z.importe) || 0), 0);
         varHtml += '<p class="month">' + esc(cap(parse(x.fecha).toLocaleDateString('es-ES', { month: 'long', year: 'numeric' }))) + ' · ' + eur(sumaM) + '</p>';
       }
-      varHtml += '<button class="row" data-act="edit-gas" data-id="' + esc(x.id) + '"><span class="row-main"><b>' + esc(x.concepto) + '</b><span class="muted">' + esc([x.categoria, fmtCorta(x.fecha), Number(x.litros) > 0 ? fmtN(x.litros) + ' l' : ''].filter(Boolean).join(' · ')) + '</span>' + (x.notas ? '<span class="note">' + esc(x.notas) + '</span>' : '') + '</span><span class="money">' + eur(x.importe) + '</span></button>';
+      varHtml += '<button class="row" data-act="edit-gas" data-id="' + esc(x.id) + '"><span class="row-main"><b>' + esc(x.concepto) + '</b><span class="muted">' + esc([x.categoria, fmtCorta(x.fecha), Number(x.litros) > 0 ? fmtN(x.litros) + ' l' : '', gasTieneJust(x) ? '🏦' : ''].filter(Boolean).join(' · ')) + '</span>' + (x.notas ? '<span class="note">' + esc(x.notas) + '</span>' : '') + '</span><span class="money">' + eur(x.importe) + '</span></button>';
     });
     return '<div class="stack">' + cab + botones +
       '<div class="chips" role="group" aria-label="Periodo"><button class="chip" data-act="periodo" data-v="anio" aria-pressed="' + (!P.mes) + '">Este año</button><button class="chip" data-act="periodo" data-v="mes" aria-pressed="' + P.mes + '">Este mes</button></div>' +
@@ -4197,7 +4197,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     const libres = S.fac.filter((f) => !facEmit(f) && ids.indexOf(f.id) < 0 && !subsDeFac(f.id).length).sort((a, b) => String(b.fecha || '').localeCompare(String(a.fecha || '')));
     const filas = fs.map((f) => '<div class="sub-fac"><button class="row" data-act="sub-fac-ver" data-id="' + esc(f.id) + '" data-sid="' + esc(x.id) + '"><span class="row-main"><b>' + esc(facNom(f)) + '</b><span class="muted">' + esc([fmtCorta(f.fecha), f.numero ? 'nº ' + f.numero : '', f.base != null && f.base !== '' ? 'base ' + eur(f.base) : ''].filter(Boolean).join(' · ')) + '</span><span>' +
       (facJust(f).length ? pill({ k: 'ok', t: '🏦 Con justificante' }) : pill({ k: 'warn', t: 'Falta justificante' })) + '</span></span><span class="money">' + eur(f.total) + '</span></button>' +
-      '<div class="actions">' + (facJust(f).length ? '' : '<label class="btn fac-file">🏦 Adjuntar justificante<input type="file" class="fac-just-add" data-id="' + esc(f.id) + '" accept="image/*,application/pdf" multiple hidden></label>') +
+      '<div class="actions">' + (facJust(f).length ? '' : '<label class="btn fac-file">🏦 Adjuntar justificante<input type="file" class="just-add" data-k="fac" data-id="' + esc(f.id) + '" accept="image/*,application/pdf" multiple hidden></label>') +
       '<button type="button" class="btn plain" data-act="sub-fac-quitar" data-sid="' + esc(x.id) + '" data-id="' + esc(f.id) + '">Quitar de esta ayuda</button></div></div>').join('');
     return '<h3>📑 Facturas para justificar</h3>' +
       (S.facErr === 'permiso' ? '<p class="err">Firebase todavía no deja ver las facturas (permisos).</p>' : '') +
@@ -4272,7 +4272,11 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
       fld('g-cat', 'Categoría', '<select id="g-cat">' + CAT_GAS.map((c) => '<option' + (c === (v.categoria || CAT_GAS[0]) ? ' selected' : '') + '>' + esc(c) + '</option>').join('') + '</select>') +
       '<div id="g-lit-wrap"' + (fijo ? ' hidden' : '') + '>' + fld('g-litros', 'Litros (si es gasoil: sirve para calcular el precio del litro)', inp('g-litros', 'number', v.litros, 'min="0" step="0.01" inputmode="decimal"')) + '</div>' +
       fld('g-notas', 'Notas', '<textarea id="g-notas">' + esc(v.notas) + '</textarea>') +
+      (x ? '' : '<h3>🏦 Justificante de pago <small class="muted">(opcional)</small></h3>' +
+        ((s.justif || []).length ? '<div class="fac-prev">' + s.justif.map((a, i) => '<div class="fac-th">' + (a.prev ? '<img src="' + a.prev + '" alt="Justificante ' + (i + 1) + '">' : '<span>📄 ' + esc(a.nombre) + '</span>') + '<button type="button" class="x" data-act="gas-quitar-just" data-i="' + i + '" aria-label="Quitar">×</button></div>').join('') + '</div>' : '') +
+        '<div class="actions"><label class="btn fac-file">📎 ' + ((s.justif || []).length ? 'Añadir otro justificante' : 'Adjuntar justificante del banco') + '<input type="file" id="gas-just-new" accept="image/*,application/pdf" multiple hidden></label></div>') +
       '<p class="err" id="g-err" hidden></p><button class="btn primary" type="submit">' + (x ? 'Guardar cambios' : 'Añadir gasto') + '</button></form>' +
+      (x ? '<div id="gas-just">' + gasJustBloque(x, s) + '</div>' : '') +
       (x ? '<div id="del-zone"><button class="btn plain" data-act="ask-del-gas" data-id="' + esc(x.id) + '">Eliminar gasto</button></div>' : '');
   }
   async function guardarGas(form) {
@@ -4283,7 +4287,15 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     if (imp == null || imp <= 0) return showErr('g-err', 'Indica el importe, mayor que cero.');
     if (tipo === 'variable' && !val('g-fecha')) return showErr('g-err', 'Indica la fecha del gasto.');
     const doc = { tipo, concepto: val('g-concepto'), importe: imp, categoria: val('g-cat'), fecha: val('g-fecha'), litros: tipo === 'fijo' ? null : (num('g-litros') || null), frecuencia: tipo === 'fijo' ? (val('g-frec') || 'mensual') : null, notas: val('g-notas'), ts: old ? (old.ts || Date.now()) : Date.now() };
-    const ok = await run(() => S.store.set(GAS, id || S.store.newId(), doc), id ? 'Cambios guardados' : 'Gasto añadido');
+    if (old) Object.keys(old).forEach((k) => { if (k !== 'id' && !(k in doc)) doc[k] = old[k]; });
+    const s = S.sheet, nuevos = !id && s && s.type === 'gas' ? (s.justif || []) : [];
+    if (nuevos.length && S.fbDb && !navigator.onLine) return showErr('g-err', 'Necesitas conexión para guardar el justificante (o quítalo y añádelo luego).');
+    const nid = id || S.store.newId();
+    const ok = await run(() => S.store.set(GAS, nid, doc), id ? 'Cambios guardados' : 'Gasto añadido');
+    if (ok && nuevos.length) {
+      try { await S.store.update(GAS, nid, { justif: await gasSubirJust(nid, nuevos, 0) }); toast('Gasto añadido con su justificante'); }
+      catch (e) { toast('El gasto se guardó, pero no el justificante. Ábrelo y adjúntalo otra vez.'); }
+    }
     if (ok) closeSheet();
   }
 
@@ -4385,8 +4397,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
   /* Vuelve a pintar lo que esté abierto después de cambiar una factura */
   function facTrasCambio() {
     const s = S.sheet;
-    if (s && s.type === 'facver') { s.urlsJ = null; drawSheet(false); }
-    else if (s && s.type === 'sub') subFacsPintar();
+    if (s) justPintar();
     if (secOf(S.view) === 'finanzas') render();
   }
   /* Fotos: se reducen a JPEG para que ocupen poco. PDF: tal cual (hasta 6 MB). */
@@ -4773,23 +4784,78 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
       (s.volver ? '<div class="actions"><button class="btn" data-act="sub-volver" data-id="' + esc(s.volver) + '">← Volver a la subvención</button></div>' : '') +
       '<div id="del-zone"><button class="btn plain" data-act="fac-del" data-id="' + esc(f.id) + '">Eliminar factura</button></div>';
   }
-  function facJustHtml(f, s) {
-    const J = facJust(f);
+  function facJustHtml(f, s) { return justHtml('fac', f.id, facJust(f), s, 'Al añadirlo, la factura pasa a «Pagadas».'); }
+  function justHtml(k, id, J, s, extra) {
+    const at = ' data-k="' + k + '" data-id="' + esc(id) + '"';
     return '<h3>🏦 Justificante de pago</h3>' +
       (J.length ? (s.urlsJ ? '<div class="fac-ver">' + s.urlsJ.map((u, i) => u ? (J[i].tipo === 'application/pdf' ? '<a class="btn" href="' + u + '" target="_blank" rel="noopener" download="' + esc(J[i].nombre) + '">📄 Abrir ' + esc(J[i].nombre) + '</a>' : '<a href="' + u + '" target="_blank" rel="noopener" download="' + esc(J[i].nombre) + '"><img src="' + u + '" alt="Justificante ' + (i + 1) + '"></a>') : '<p class="err">No se pudo abrir el justificante ' + (i + 1) + '.</p>').join('') + '</div>' : '') +
-        '<div class="list">' + J.map((j, i) => '<div class="row"><span class="row-main"><b>' + esc(j.nombre) + '</b><span class="muted">Añadido el ' + esc(fmtCorta(j.fecha)) + '</span></span><button type="button" class="btn plain" data-act="fac-just-del" data-id="' + esc(f.id) + '" data-i="' + i + '">Quitar</button></div>').join('') + '</div>' +
-        (s.urlsJ ? '' : '<div class="actions"><button class="btn" data-act="fac-abrir-just" data-id="' + esc(f.id) + '"' + (s.cargandoJ ? ' disabled' : '') + '>' + (s.cargandoJ ? 'Abriendo…' : '🏦 Ver el justificante') + '</button></div>')
-        : '<p class="hint">Adjunta el justificante del banco (foto o PDF de la transferencia o del cargo). Al añadirlo, la factura pasa a «Pagadas».</p>') +
-      '<div class="actions"><label class="btn fac-file">📎 ' + (J.length ? 'Añadir otro justificante' : 'Adjuntar justificante') + '<input type="file" class="fac-just-add" data-id="' + esc(f.id) + '" accept="image/*,application/pdf" multiple hidden></label></div>';
+        '<div class="list">' + J.map((j, i) => '<div class="row"><span class="row-main"><b>' + esc(j.nombre) + '</b><span class="muted">Añadido el ' + esc(fmtCorta(j.fecha)) + '</span></span><button type="button" class="btn plain" data-act="just-del"' + at + ' data-i="' + i + '">Quitar</button></div>').join('') + '</div>' +
+        (s.urlsJ ? '' : '<div class="actions"><button class="btn" data-act="just-ver"' + at + (s.cargandoJ ? ' disabled' : '') + '>' + (s.cargandoJ ? 'Abriendo…' : '🏦 Ver el justificante') + '</button></div>')
+        : '<p class="hint">Adjunta el justificante del banco (foto o PDF de la transferencia o del cargo).' + (extra ? ' ' + extra : '') + '</p>') +
+      '<div class="actions"><label class="btn fac-file">📎 ' + (J.length ? 'Añadir otro justificante' : 'Adjuntar justificante') + '<input type="file" class="just-add"' + at + ' accept="image/*,application/pdf" multiple hidden></label></div>';
   }
-  async function facAbrirJust(id) {
-    const s = S.sheet, f = S.fac.find((x) => x.id === id); if (!s || !f) return;
-    s.cargandoJ = true; drawSheet(false);
-    const urls = [];
-    for (let i = 0; i < facJust(f).length; i++) { try { urls.push(await facBajarJust(f, i)); } catch (e) { urls.push(null); } }
+  async function justVer(k, id) {
+    const s = S.sheet; if (!s) return;
+    const g = k === 'gas' && S.gas.find((y) => y.id === id), f = k === 'fac' && S.fac.find((x) => x.id === id); if (!g && !f) return;
+    s.cargandoJ = true; justPintar();
+    const urls = [], J = g ? gasJust(g) : facJust(f);
+    for (let i = 0; i < J.length; i++) { try { urls.push(g ? await facTrozosUrl('gas_' + g.id + '_j' + J[i].k + '_', J[i]) : await facBajarJust(f, i)); } catch (e) { urls.push(null); } }
     if (S.sheet !== s) return;
-    s.cargandoJ = false; s.urlsJ = urls; drawSheet(false);
+    s.cargandoJ = false; s.urlsJ = urls; justPintar(true);
   }
+  /* Repinta solo el bloque de justificantes (sin perder lo escrito en el formulario) */
+  function justPintar(conUrls) {
+    const s = S.sheet; if (!s) return;
+    if (!conUrls) s.urlsJ = null;
+    if (s.type === 'facver') drawSheet(false);
+    else if (s.type === 'sub') subFacsPintar();
+    else if (s.type === 'gas') { const w = document.getElementById('gas-just'), g = S.gas.find((y) => y.id === s.id); if (w && g) w.innerHTML = gasJustBloque(g, s); }
+  }
+  /* ---------- Justificantes de los gastos que no vienen de una factura ----------
+     El archivo va a «facturasArch» (gas_<id>_j<k>_<trozo>); en el gasto solo queda la lista. */
+  const gasJust = (g) => (g && g.justif) || [];
+  const gasFac = (g) => g && g.facturaId ? S.fac.find((f) => f.id === g.facturaId) : null;
+  const gasTieneJust = (g) => gasJust(g).length > 0 || facJust(gasFac(g)).length > 0;
+  function gasJustBloque(g, s) {
+    const f = gasFac(g);
+    if (f) return '<h3>🏦 Justificante de pago</h3><p class="hint">Este gasto viene de la factura' + (f.numero ? ' nº ' + esc(f.numero) : '') + ' de ' + esc(facNom(f)) + ': el justificante se guarda en la factura. ' + (facJust(f).length ? '✅ Ya lo tiene.' : '⚠️ Todavía no lo tiene.') + '</p><div class="actions"><button type="button" class="btn" data-act="fac-ver" data-id="' + esc(f.id) + '">🧾 Abrir la factura</button></div>';
+    return justHtml('gas', g.id, gasJust(g), s, '');
+  }
+  function gasJustNuevoPintar() {
+    const s = S.sheet, inp0 = document.getElementById('gas-just-new'); if (!s || s.type !== 'gas' || !inp0) return;
+    const act = inp0.closest('.actions'); let pv = act.previousElementSibling;
+    if (pv && pv.classList.contains('fac-prev')) pv.remove();
+    const J = s.justif || [];
+    if (J.length) act.insertAdjacentHTML('beforebegin', '<div class="fac-prev">' + J.map((a, i) => '<div class="fac-th">' + (a.prev ? '<img src="' + a.prev + '" alt="Justificante ' + (i + 1) + '">' : '<span>📄 ' + esc(a.nombre) + '</span>') + '<button type="button" class="x" data-act="gas-quitar-just" data-i="' + i + '" aria-label="Quitar">×</button></div>').join('') + '</div>');
+    inp0.parentNode.firstChild.textContent = '📎 ' + (J.length ? 'Añadir otro justificante' : 'Adjuntar justificante del banco');
+  }
+  async function gasSubirJust(gid, lista, desde) {
+    const out = [];
+    for (let i = 0; i < lista.length; i++) {
+      const a = lista[i], k = desde + i, n = Math.ceil(a.b64.length / FAC_TROZO);
+      for (let j = 0; j < n; j++) { const id = 'gas_' + gid + '_j' + k + '_' + j, d = { fid: 'gas_' + gid, d: a.b64.slice(j * FAC_TROZO, (j + 1) * FAC_TROZO) }; if (S.fbDb) await S.fbDb.collection(FACA).doc(id).set(d); else facMem.arch[id] = d; }
+      out.push({ tipo: a.tipo, nombre: a.nombre, partes: n, k, fecha: hoy() });
+    }
+    return out;
+  }
+  async function gasAnadirJust(gid, files) {
+    const g = S.gas.find((y) => y.id === gid); if (!g) return;
+    if (S.fbDb && !navigator.onLine) { toast('Necesitas conexión para guardar el justificante.'); return; }
+    const lista = [];
+    for (const fl of Array.from(files || [])) { try { lista.push(await facPreparar(fl)); } catch (e) { toast(e.message || 'No se pudo leer el archivo.'); } }
+    if (!lista.length) return;
+    toast('Guardando el justificante…');
+    try { const nuevos = await gasSubirJust(gid, lista, gasJust(g).reduce((m, j) => Math.max(m, (Number(j.k) || 0) + 1), 0)); await S.store.update(GAS, gid, { justif: gasJust(g).concat(nuevos) }); toast('🏦 Justificante guardado'); }
+    catch (e) { toast(e && e.code === 'permission-denied' ? 'Firebase no deja guardar el justificante (permisos).' : 'No se pudo guardar el justificante. Revisa la conexión.'); return; }
+    justPintar(); if (secOf(S.view) === 'finanzas') render();
+  }
+  async function gasQuitarJust(gid, i) {
+    const g = S.gas.find((y) => y.id === gid), a = gasJust(g)[i]; if (!g || !a) return;
+    try { await facBorrarTrozos('gas_' + gid + '_j' + a.k + '_', a.partes); await S.store.update(GAS, gid, { justif: gasJust(g).filter((x, n) => n !== i) }); toast('Justificante quitado'); }
+    catch (e) { toast('No se pudo quitar. Revisa la conexión.'); return; }
+    justPintar(); if (secOf(S.view) === 'finanzas') render();
+  }
+  async function gasBorrarJust(g) { for (const a of gasJust(g)) { try { await facBorrarTrozos('gas_' + g.id + '_j' + a.k + '_', a.partes); } catch (e) { /* sin conexión: quedan sueltos */ } } }
   async function facAbrir(id) {
     const s = S.sheet, f = S.fac.find((x) => x.id === id); if (!s || !f) return;
     s.cargando = true; drawSheet(false);
@@ -4839,8 +4905,9 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     else if (a === 'fac-quitar') { const D = facLeerForm(); D.lineas.splice(Number(d.i), 1); drawSheet(false); }
     else if (a === 'fac-ver') openSheet({ type: 'facver', id: d.id });
     else if (a === 'fac-abrir') facAbrir(d.id);
-    else if (a === 'fac-abrir-just') facAbrirJust(d.id);
-    else if (a === 'fac-just-del') { if (!d.ok) { t.dataset.ok = '1'; t.textContent = 'Pulsa otra vez para quitarlo'; t.classList.add('danger'); return; } facQuitarJust(d.id, Number(d.i)); }
+    else if (a === 'just-ver') justVer(d.k, d.id);
+    else if (a === 'just-del') { if (!d.ok) { t.dataset.ok = '1'; t.textContent = 'Pulsa otra vez para quitarlo'; t.classList.add('danger'); return; } if (d.k === 'gas') gasQuitarJust(d.id, Number(d.i)); else facQuitarJust(d.id, Number(d.i)); }
+    else if (a === 'gas-quitar-just') { const s0 = S.sheet; if (s0 && s0.type === 'gas') { s0.justif.splice(Number(d.i), 1); gasJustNuevoPintar(); } }
     else if (a === 'fac-quitar-just') { const s0 = S.sheet; if (s0 && s0.type === 'fac') { facLeerForm(); s0.justif.splice(Number(d.i), 1); drawSheet(false); } }
     else if (a === 'sub-fac-ver') openSheet({ type: 'facver', id: d.id, volver: d.sid });
     else if (a === 'sub-volver') openSheet({ type: 'sub', id: d.id });
@@ -4975,7 +5042,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     else if (a === 'del-ing') run(() => S.store.del(ING, d.id), 'Venta eliminada').then((ok) => { if (ok) closeSheet(); });
     else if (a === 'ask-del-gas') confirmZone('Se elimina este gasto.', 'del-gas', d.id);
     else if (a === 'del-alm') run(() => S.store.del(ALM, d.id), 'Artículo eliminado').then((ok) => { if (ok) closeSheet(); });
-    else if (a === 'del-gas') run(() => S.store.del(GAS, d.id), 'Gasto eliminado').then((ok) => { if (ok) closeSheet(); });
+    else if (a === 'del-gas') run(async () => { const g0 = S.gas.find((y) => y.id === d.id); if (g0) await gasBorrarJust(g0); await S.store.del(GAS, d.id); }, 'Gasto eliminado').then((ok) => { if (ok) closeSheet(); });
     else if (a === 'filtro') { S.filtro = d.v; render(); }
     else if (a === 'filtro-as') { S.filtroAs = d.v; render(); }
     else if (a === 'open-col') openSheet({ type: 'detalle', id: d.id });
@@ -5013,7 +5080,8 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     const t = e.target;
     if (t.id === 'fac-file' || t.id === 'fac-foto') { facAnadirArchivos(t.files); t.value = ''; return; }
     if (t.id === 'fac-just') { const s0 = S.sheet, fl = Array.from(t.files || []); t.value = ''; if (s0 && s0.type === 'fac') { facLeerForm(); s0.justif = s0.justif || []; (async () => { for (const f of fl) { try { s0.justif.push(await facPreparar(f)); } catch (er) { toast(er.message || 'No se pudo leer el archivo.'); } } if (S.sheet === s0) drawSheet(false); })(); } return; }
-    if (t.classList && t.classList.contains('fac-just-add')) { const fl = Array.from(t.files || []); t.value = ''; facAnadirJust(t.dataset.id, fl); return; }
+    if (t.classList && t.classList.contains('just-add')) { const fl = Array.from(t.files || []); t.value = ''; if (t.dataset.k === 'gas') gasAnadirJust(t.dataset.id, fl); else facAnadirJust(t.dataset.id, fl); return; }
+    if (t.id === 'gas-just-new') { const s0 = S.sheet, fl = Array.from(t.files || []); t.value = ''; if (s0 && s0.type === 'gas') { s0.justif = s0.justif || []; (async () => { for (const f of fl) { try { s0.justif.push(await facPreparar(f)); } catch (er) { toast(er.message || 'No se pudo leer el archivo.'); } } if (S.sheet === s0) gasJustNuevoPintar(); })(); } return; }
     if (t.id === 's-tipo') { const w = document.getElementById('sub-facs') || document.getElementById('sub-facs-nueva'); if (w) w.hidden = t.value !== 'isa'; }
     if (t.id === 'inf-tipo' || t.id === 'inf-per') { const s = S.sheet; if (s && s.type === 'informe') { if (t.id === 'inf-tipo') { s.tipo = t.value; s.per = ''; } else s.per = t.value; drawSheet(false); } return; }
     if (t.id === 'iag-fac') { const fs = Array.from(t.files || []); t.value = ''; if (fs.length) iagFactura(fs); return; }
