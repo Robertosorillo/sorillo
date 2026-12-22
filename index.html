@@ -2074,6 +2074,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     hojas.push(['Subvenciones', [['Subvención', 'Tipo', 'Organismo', 'Estado', 'Importe pedido €', 'Importe concedido €', 'Fecha límite o solicitud', 'Fecha de cobro', 'Notas']].concat(
       S.sub.map((x) => [x.nombre, TIPOS_SUB.find((t) => t[0] === tipoSub(x))[1], nz(x.organismo), estSub(x.estado)[1], nz(x.importe), nz(x.concedido), nz(x.fecha), nz(x.fechaCobro), nz(x.notas)]))]);
     const subF = []; S.sub.forEach((x) => (x.facturas || []).forEach((id) => { const f = S.fac.find((y) => y.id === id); if (f) subF.push([x.nombre, facNom(f), nz(f.nif), nz(f.numero), nz(f.fecha), nz(f.base), nz(f.iva), nz(f.total), facJust(f).length ? 'Sí' : 'No', nz(f.fechaPago)]); }));
+    { const C = costeColmenares(anioAct()); if (C.filas.length) hojas.push(['Coste por colmenar ' + C.y, [['Asentamiento', 'Colmenas', 'Miel kg', 'kg por colmena', 'Renta €', 'Alimentación €', 'Tratamientos €', 'Gasoil €', 'Generales €', 'Coste total €', 'Renta en miel kg', 'Coste €/kg']].concat(C.filas.map((z) => [z.n, z.colm, Math.round(z.kg * 10) / 10, z.kgCol != null ? Math.round(z.kgCol * 10) / 10 : '', Math.round(z.cost.renta * 100) / 100, Math.round(z.cost.alim * 100) / 100, Math.round(z.cost.trat * 100) / 100, Math.round(z.cost.comb * 100) / 100, Math.round(z.cost.gen * 100) / 100, Math.round(z.total * 100) / 100, z.rentaKg || '', z.eurKg != null ? Math.round(z.eurKg * 100) / 100 : '']))]); }
     if (subF.length) hojas.push(['Facturas de subvenciones', [['Subvención', 'Proveedor', 'NIF', 'Nº factura', 'Fecha', 'Base €', 'IVA €', 'Total €', 'Justificante de pago', 'Fecha de pago']].concat(subF)]);
     return hojas;
   }
@@ -4011,6 +4012,103 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
       return { k: '#' + q[0], n: q[1], kg, vendido, precio, valor: precio == null ? 0 : kg * precio };
     });
   }
+  /* ---------- Coste por kilo y producción por colmenar ----------
+     Cada gasto del año se reparte entre los asentamientos según lo que de verdad se hizo en cada uno:
+     alimentación → por el alimento dado; tratamientos → por las colmenas tratadas; gasoil → por los días de visita;
+     rentas → a su asentamiento; el resto (seguros, cuotas, material…) → por número de colmenas.
+     Envases, etiquetas y obrador no son del campo: van aparte, por kilo envasado. */
+  const CAT_ENV_G = ['Envases y etiquetas', 'Obrador y análisis'];
+  const CAT_DIR = { 'Alimentación de las abejas': 'alim', 'Tratamientos y sanidad': 'trat', 'Combustible y desplazamientos': 'comb' };
+  const anioDeF = (f) => String(f || '').slice(0, 4);
+  function costeColmenares(y) {
+    const o = {};
+    const fila = (k, n) => {
+      if (o[k]) return o[k];
+      const c = findCol(k);
+      return (o[k] = { k, c, n: c ? nombreNum(c) : (n || 'Asentamiento borrado'), colm: c ? Number(c.colmenas) || 0 : 0, kg: 0, alim: 0, trat: 0, dias: {}, rentaKg: 0, cost: { renta: 0, alim: 0, trat: 0, comb: 0, gen: 0 } });
+    };
+    S.col.forEach((c) => fila(c.id));
+    S.reg.filter((r) => anioDeF(r.fecha) === y).forEach((r) => {
+      const z = fila(findCol(r.asentamientoId) ? r.asentamientoId : 'x:' + (r.asentamientoNombre || ''), r.asentamientoNombre);
+      if (r.fecha) z.dias[r.fecha] = 1;
+      if (r.tipo === 'cosecha' && r.prod !== 'polen' && r.prod !== 'polenfresco') z.kg += Number(r.kg) || 0;
+      else if (r.tipo === 'alimentacion') z.alim += r.total != null ? Number(r.total) || 0 : (Number(r.porColmena) || 0) * (Number(r.colmenas) || 0);
+      else if (r.tipo === 'tratamiento') z.trat += r.tratadas != null ? Number(r.tratadas) || 0 : (z.colm || 1);
+    });
+    S.col.forEach((c) => { const i = rentaInfo(c); if (!i) return; if (i.miel) o[c.id].rentaKg += i.anual; else o[c.id].cost.renta += i.anual; });
+    const porCat = {};
+    S.gas.forEach((x) => {
+      const imp = x.tipo === 'fijo' ? ((!x.fecha || anioDeF(x.fecha) <= y) ? anualDe(x) : 0) : (anioDeF(x.fecha) === y ? Number(x.importe) || 0 : 0);
+      if (imp) { const k = x.categoria || 'Otros'; porCat[k] = (porCat[k] || 0) + imp; }
+    });
+    const Z = Object.values(o), tot = (f) => Z.reduce((a, z) => a + f(z), 0);
+    const reparte = (imp, pesos, campo) => {
+      if (!imp) return;
+      for (const peso of pesos) { const T = tot(peso); if (T > 0) { Z.forEach((z) => { z.cost[campo] += imp * peso(z) / T; }); return; } }
+    };
+    const pCol = (z) => z.colm, pKg = (z) => z.kg;
+    let env = 0, gen = 0; const dir = { alim: 0, trat: 0, comb: 0 };
+    Object.keys(porCat).forEach((k) => { if (CAT_ENV_G.indexOf(k) >= 0) env += porCat[k]; else if (CAT_DIR[k]) dir[CAT_DIR[k]] += porCat[k]; else gen += porCat[k]; });
+    reparte(dir.alim, [(z) => z.alim, pCol, pKg], 'alim');
+    reparte(dir.trat, [(z) => z.trat, pCol, pKg], 'trat');
+    reparte(dir.comb, [(z) => Object.keys(z.dias).length, pCol, pKg], 'comb');
+    reparte(gen, [pCol, pKg], 'gen');
+    Z.forEach((z) => {
+      z.total = z.cost.renta + z.cost.alim + z.cost.trat + z.cost.comb + z.cost.gen;
+      z.kgNeto = Math.max(0, z.kg - z.rentaKg);
+      z.eurKg = z.kgNeto > 0 ? z.total / z.kgNeto : null;
+      z.kgCol = z.colm > 0 ? z.kg / z.colm : null;
+    });
+    const filas = Z.filter((z) => z.c || z.kg || z.total > 0.5).sort((a, b) => b.kg - a.kg || a.n.localeCompare(b.n, 'es'));
+    const kgT = tot((z) => z.kg), kgNetoT = tot((z) => z.kgNeto), costeT = tot((z) => z.total);
+    const kgEnv = S.env.filter((e) => anioDeF(e.fecha) === y).reduce((a, e) => a + (Number(e.kg) || 0), 0);
+    return { y, filas, kgT, kgNetoT, costeT, eurKg: kgNetoT > 0 ? costeT / kgNetoT : null, env, kgEnv, envKg: kgEnv > 0 && kgEnv >= Math.max(50, kgT * 0.1) ? env / kgEnv : null, colm: tot(pCol), dir, gen, rentas: tot((z) => z.cost.renta), rentaKg: tot((z) => z.rentaKg) };
+  }
+  const aniosColmenares = () => Array.from(new Set(S.reg.filter((r) => r.tipo === 'cosecha').map((r) => anioDeF(r.fecha)).concat(S.gas.filter((x) => x.tipo !== 'fijo').map((x) => anioDeF(x.fecha))).concat([anioAct()]).filter((a) => /^\d{4}$/.test(a)))).sort().reverse();
+  function seccionCosteKg() {
+    const anios = aniosColmenares(), y = anios.indexOf(S.colAnio) >= 0 ? S.colAnio : anios[0];
+    const C = costeColmenares(y), M = existMiel(y);
+    const kgP = M.filter((o) => o.precio != null).reduce((a, o) => a + o.kg, 0), precio = kgP > 0 ? M.filter((o) => o.precio != null).reduce((a, o) => a + o.valor, 0) / kgP : null;
+    const sel = fld('col-anio', 'Año', '<select id="col-anio">' + anios.map((a) => '<option' + (a === y ? ' selected' : '') + '>' + a + '</option>').join('') + '</select>');
+    const desg = (z) => [['Renta', z.cost.renta], ['Alimentación', z.cost.alim], ['Tratamientos', z.cost.trat], ['Gasoil', z.cost.comb], ['Generales', z.cost.gen]].filter((x) => x[1] >= 0.5).map((x) => x[0] + ' ' + eur(x[1])).join(' · ');
+    const vacios = C.filas.filter((z) => !z.kg && z.total < 0.5);
+    const filas = C.filas.filter((z) => z.kg || z.total >= 0.5).map((z) => {
+      const caro = z.eurKg != null && precio != null && z.eurKg > precio;
+      return '<div class="row"><span class="row-main"><b>' + esc(z.n) + '</b>' +
+        '<span class="muted">' + esc([z.colm ? z.colm + ' colmenas' : '', z.kg ? fmtN(Math.round(z.kg * 10) / 10) + ' kg de miel' + (z.kgCol != null ? ' (' + fmtN(Math.round(z.kgCol * 10) / 10) + ' kg/colmena)' : '') : 'sin cosecha anotada', z.rentaKg ? 'renta ' + fmtN(z.rentaKg) + ' kg' : ''].filter(Boolean).join(' · ')) + '</span>' +
+        (z.total >= 0.5 ? '<span class="muted">Coste ' + eur(z.total) + (desg(z) ? ': ' + esc(desg(z)) : '') + '</span>' : '') +
+        (z.eurKg != null ? '<span>' + pill({ k: caro ? 'late' : 'ok', t: caro ? 'No compensa: cuesta más de lo que vale' : 'Compensa' }) + '</span>' : z.total >= 0.5 ? '<span>' + pill({ k: 'warn', t: 'Gastos sin miel este año' }) + '</span>' : '') +
+        '</span><span class="money">' + (z.eurKg != null ? eurP(z.eurKg) + '/kg' : '—') + '</span></div>';
+    }).join('');
+    return '<section class="sect"><h3>💶 Coste por kilo de miel</h3>' + (anios.length > 1 ? '<div class="actions">' + sel + '</div>' : '') +
+      '<dl class="facts-row c2"><div><dt>Coste del campo ' + y + '</dt><dd>' + eur(C.costeT) + '</dd></div><div><dt>Miel cosechada</dt><dd>' + fmtN(Math.round(C.kgT)) + ' kg</dd></div>' +
+      '<div><dt>Coste medio</dt><dd>' + (C.eurKg != null ? eurP(C.eurKg) + '/kg' : '—') + '</dd></div><div><dt>Precio medio que ponéis</dt><dd>' + (precio != null ? eurP(precio) + '/kg' : '—') + '</dd></div>' +
+      '<div><dt>Envases y obrador</dt><dd>' + (C.envKg != null ? eurP(C.envKg) + '/kg envasado' : C.env ? eur(C.env) + (C.kgEnv ? ' <small class="muted">(aún poco envasado para calcularlo por kilo)</small>' : '') : '—') + '</dd></div>' +
+      '<div><dt>Precio mínimo de venta</dt><dd>' + (C.eurKg != null ? eurP(C.eurKg + (C.envKg || 0)) + '/kg' : '—') + '</dd></div></dl>' +
+      (C.eurKg != null ? '<p class="hint">Por debajo de <b>' + eurP(C.eurKg + (C.envKg || 0)) + '/kg</b>' + (C.envKg != null ? ' envasado (o ' + eurP(C.eurKg) + '/kg a granel)' : ' (sin contar todavía los envases)') + ' perdéis dinero. Un tarro de 500 g os cuesta unos <b>' + eurP((C.eurKg + (C.envKg || 0)) / 2) + '</b>.</p>' : '<p class="hint">Cuando anotéis cosechas en el Cuaderno de campo (registro «Cosecha» en cada asentamiento) aparecerá el coste por kilo.</p>') +
+      (filas ? '<h3>Por colmenar</h3><div class="list">' + filas + '</div>' : '') +
+      (vacios.length ? '<p class="hint">Sin cosecha ni gastos en ' + y + ': ' + esc(vacios.map((z) => z.n).join(', ')) + '.</p>' : '') +
+      '<p class="hint">Cómo se reparte: la alimentación según el alimento dado en cada asentamiento, los tratamientos según las colmenas tratadas, el gasoil según los días que se ha ido, la renta a su asentamiento y los demás gastos (seguros, cuotas, material…) según el número de colmenas. Envases, etiquetas y obrador van aparte. Las rentas pagadas en miel se descuentan de los kilos. Sale de lo anotado: lo que falte por anotar no cuenta.</p></section>';
+  }
+  function seccionProdAnios() {
+    const anios = Array.from(new Set(S.reg.filter((r) => r.tipo === 'cosecha' && r.prod !== 'polen' && r.prod !== 'polenfresco').map((r) => anioDeF(r.fecha)).filter((a) => /^\d{4}$/.test(a)))).sort().slice(-4);
+    if (!anios.length) return '';
+    const o = {};
+    S.reg.forEach((r) => {
+      if (r.tipo !== 'cosecha' || r.prod === 'polen' || r.prod === 'polenfresco' || anios.indexOf(anioDeF(r.fecha)) < 0) return;
+      const c = findCol(r.asentamientoId), k = c ? c.id : 'x:' + (r.asentamientoNombre || '');
+      const z = o[k] = o[k] || { n: c ? nombreNum(c) : (r.asentamientoNombre || 'Asentamiento borrado'), colm: c ? Number(c.colmenas) || 0 : 0, a: {} };
+      z.a[anioDeF(r.fecha)] = (z.a[anioDeF(r.fecha)] || 0) + (Number(r.kg) || 0);
+    });
+    const Z = Object.values(o).sort((a, b) => (b.a[anios[anios.length - 1]] || 0) - (a.a[anios[anios.length - 1]] || 0) || a.n.localeCompare(b.n, 'es'));
+    const r1 = (v) => fmtN(Math.round(v));
+    const tend = (z) => { if (anios.length < 2) return ''; const a = z.a[anios[anios.length - 2]] || 0, b = z.a[anios[anios.length - 1]] || 0; if (!a || !b) return ''; const pc = Math.round((b - a) / a * 100); return ' <small class="' + (pc >= 0 ? 'inf-up' : 'inf-dn') + '">' + (pc >= 0 ? '▲ ' : '▼ ') + Math.abs(pc) + '%</small>'; };
+    const tA = {}; Z.forEach((z) => anios.forEach((a) => { tA[a] = (tA[a] || 0) + (z.a[a] || 0); }));
+    const filas = Z.map((z) => '<div class="row"><span class="row-main"><b>' + esc(z.n) + '</b><span class="muted">' + anios.map((a) => a + ': ' + (z.a[a] ? r1(z.a[a]) + ' kg' : '–')).join(' · ') + '</span>' + (z.colm && z.a[anios[anios.length - 1]] ? '<span class="muted">' + fmtN(Math.round(z.a[anios[anios.length - 1]] / z.colm * 10) / 10) + ' kg por colmena en ' + anios[anios.length - 1] + '</span>' : '') + '</span><span class="money">' + (z.a[anios[anios.length - 1]] ? r1(z.a[anios[anios.length - 1]]) + ' kg' : '–') + tend(z) + '</span></div>').join('');
+    return '<section class="sect"><h3>📈 Producción por colmenar y año</h3>' +
+      '<dl class="facts-row c2">' + anios.slice().reverse().slice(0, 4).map((a) => '<div><dt>Total ' + a + '</dt><dd>' + r1(tA[a] || 0) + ' kg</dd></div>').join('') + '</dl>' +
+      '<div class="list">' + filas + '</div><p class="hint">Kilos de miel de los registros «Cosecha» de cada asentamiento. El % compara el último año con el anterior. Los kg por colmena usan las colmenas que tiene ahora.</p></section>';
+  }
   function viewExistencias() {
     if (!S.loaded.ing || !S.loaded.gas || !S.loaded.reg || !S.loaded.sub) return '<p class="muted">Abriendo las cuentas…</p>';
     const y = anioAct();
@@ -4032,6 +4130,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
       (sinPrecio ? '<p class="hint">' + sinPrecio + ' ' + plural(sinPrecio, 'variedad todavía no tiene', 'variedades todavía no tienen') + ' precio, así que no suma al valor.</p>' : '') + '</section>' +
       '<section class="sect"><h3>Rentabilidad de la temporada</h3><dl class="facts-row c2"><div><dt>Valor de la miel</dt><dd>' + eur(valT) + '</dd></div><div><dt>Valor del polen seco</dt><dd>' + eur(pol[0].valor) + '</dd></div><div><dt>Valor del polen fresco</dt><dd>' + eur(pol[1].valor) + '</dd></div><div><dt>Subvenciones cobradas</dt><dd>' + eur(totS) + '</dd></div><div><dt>Gastos del año</dt><dd>' + eur(P.total) + '</dd></div><div class="wide"><dt>Resultado estimado</dt><dd>' + (rent < 0 ? '−' : '') + eur(Math.abs(rent)) + '</dd></div></dl>' +
       '<p class="hint">Resultado = valor de toda la miel y el polen cosechados (a los precios que pongas) más las subvenciones cobradas, menos los gastos fijos y variables del año. ' + (kgVend > 0 ? 'Ya se han vendido ' + fmtN(kgVend) + ' kg; las ventas reales están en la pestaña Ingresos.' : 'Las ventas reales se anotan en la pestaña Ingresos.') + '</p></section>' +
+      seccionCosteKg() + seccionProdAnios() +
       '<section class="sect"><h3>Por tipo de miel</h3><div class="list">' + rows.map(fila).join('') + '</div></section>' +
       '<section class="sect"><h3>Polen seco y polen fresco</h3><div class="list">' + pol.map((o) => fila(Object.assign({}, o))).join('') + '</div>' + (kgP > 0 && pol.some((o) => o.kg > 0 && o.precio == null) ? '<p class="hint">Pon el precio €/kg del polen para que cuente en la rentabilidad.</p>' : '') + '</section></div>';
   }
@@ -5160,6 +5259,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     if (t.id === 'iag-fac') { const fs = Array.from(t.files || []); t.value = ''; if (fs.length) iagFactura(fs); return; }
     if (t.classList && t.classList.contains('fl-alm')) { const i = t.dataset.i, D = facLeerForm(); if (D) { drawSheet(false); } return; }
     if (t.id === 'fac-anio') { S.facAnio = t.value; render(); return; }
+    if (t.id === 'col-anio') { S.colAnio = t.value; render(); return; }
     if (t.id === 'cuad-nav') { S.view = t.value; S.cuad = t.value; render(); window.scrollTo(0, 0); return; }
     if (t.classList && t.classList.contains('alim-in')) { alimPoner(t.dataset.id, t.value); return; }
     if (t.id === 'alim-desc') { try { localStorage.setItem('sorillo-alim-desc', t.checked ? '1' : '0'); } catch (e) { /* sin almacenamiento */ } return; }
