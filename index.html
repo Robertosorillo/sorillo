@@ -2073,6 +2073,8 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
       PT.bienes.map((o) => [(cantPat(o.x) > 1 ? cantPat(o.x) + ' × ' : '') + o.x.nombre, o.x.categoria || 'Otros', o.v, nz(o.x.precio), nz(o.x.fecha), nz(o.x.vida), nz(o.x.notas)]))]);
     hojas.push(['Subvenciones', [['Subvención', 'Tipo', 'Organismo', 'Estado', 'Importe pedido €', 'Importe concedido €', 'Fecha límite o solicitud', 'Fecha de cobro', 'Notas']].concat(
       S.sub.map((x) => [x.nombre, TIPOS_SUB.find((t) => t[0] === tipoSub(x))[1], nz(x.organismo), estSub(x.estado)[1], nz(x.importe), nz(x.concedido), nz(x.fecha), nz(x.fechaCobro), nz(x.notas)]))]);
+    const subF = []; S.sub.forEach((x) => (x.facturas || []).forEach((id) => { const f = S.fac.find((y) => y.id === id); if (f) subF.push([x.nombre, facNom(f), nz(f.nif), nz(f.numero), nz(f.fecha), nz(f.base), nz(f.iva), nz(f.total), facJust(f).length ? 'Sí' : 'No', nz(f.fechaPago)]); }));
+    if (subF.length) hojas.push(['Facturas de subvenciones', [['Subvención', 'Proveedor', 'NIF', 'Nº factura', 'Fecha', 'Base €', 'IVA €', 'Total €', 'Justificante de pago', 'Fecha de pago']].concat(subF)]);
     return hojas;
   }
   const cargaXlsx = () => new Promise((ok, ko) => {
@@ -4180,16 +4182,78 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
       '<div class="grid2">' + fld('s-fecha', 'Fecha límite o de solicitud', inp('s-fecha', 'date', v.fecha)) + fld('s-cobro', 'Fecha de cobro', inp('s-cobro', 'date', v.fechaCobro)) + '</div>' +
       fld('s-notas', 'Notas', '<textarea id="s-notas">' + esc(v.notas) + '</textarea>') +
       '<p class="err" id="s-err" hidden></p><button class="btn primary" type="submit">' + (x ? 'Guardar cambios' : 'Añadir subvención') + '</button></form>' +
+      (x ? '<div id="sub-facs"' + (tipoSub(x) === 'isa' ? '' : ' hidden') + '>' + subFacsHtml(x) + '</div>'
+        : '<p class="hint" id="sub-facs-nueva"' + ((S.filtroSub === 'isa') ? '' : ' hidden') + '>📑 Al añadir una ayuda ISA podrás meter sus facturas de compra con el justificante de pago.</p>') +
       (x ? '<div id="del-zone"><button class="btn plain" data-act="ask-del-sub" data-id="' + esc(x.id) + '">Eliminar subvención</button></div>' : '');
+  }
+  /* ISA: facturas de compra (con su justificante) que se presentan para pedir la ayuda.
+     Solo se enlazan: el gasto ya está en Gastos variables y no se cuenta dos veces. */
+  const subsDeFac = (fid) => S.sub.filter((x) => (x.facturas || []).indexOf(fid) >= 0);
+  function subFacsHtml(x) {
+    if (!S.facOk) return '<h3>📑 Facturas para justificar</h3><p class="muted">Abriendo las facturas…</p>';
+    const ids = x.facturas || [], fs = ids.map((id) => S.fac.find((f) => f.id === id)).filter(Boolean);
+    const tot = fs.reduce((a, f) => a + (Number(f.total) || 0), 0), base = fs.reduce((a, f) => a + (Number(f.base != null && f.base !== '' ? f.base : f.total) || 0), 0);
+    const sinJ = fs.filter((f) => !facJust(f).length).length;
+    const libres = S.fac.filter((f) => !facEmit(f) && ids.indexOf(f.id) < 0 && !subsDeFac(f.id).length).sort((a, b) => String(b.fecha || '').localeCompare(String(a.fecha || '')));
+    const filas = fs.map((f) => '<div class="sub-fac"><button class="row" data-act="sub-fac-ver" data-id="' + esc(f.id) + '" data-sid="' + esc(x.id) + '"><span class="row-main"><b>' + esc(facNom(f)) + '</b><span class="muted">' + esc([fmtCorta(f.fecha), f.numero ? 'nº ' + f.numero : '', f.base != null && f.base !== '' ? 'base ' + eur(f.base) : ''].filter(Boolean).join(' · ')) + '</span><span>' +
+      (facJust(f).length ? pill({ k: 'ok', t: '🏦 Con justificante' }) : pill({ k: 'warn', t: 'Falta justificante' })) + '</span></span><span class="money">' + eur(f.total) + '</span></button>' +
+      '<div class="actions">' + (facJust(f).length ? '' : '<label class="btn fac-file">🏦 Adjuntar justificante<input type="file" class="fac-just-add" data-id="' + esc(f.id) + '" accept="image/*,application/pdf" multiple hidden></label>') +
+      '<button type="button" class="btn plain" data-act="sub-fac-quitar" data-sid="' + esc(x.id) + '" data-id="' + esc(f.id) + '">Quitar de esta ayuda</button></div></div>').join('');
+    return '<h3>📑 Facturas para justificar</h3>' +
+      (S.facErr === 'permiso' ? '<p class="err">Firebase todavía no deja ver las facturas (permisos).</p>' : '') +
+      (fs.length ? '<dl class="facts-row c2"><div><dt>' + fs.length + ' ' + plural(fs.length, 'factura', 'facturas') + ' · base</dt><dd>' + eur(base) + '</dd></div><div><dt>Total con IVA</dt><dd>' + eur(tot) + '</dd></div></dl>' +
+        (sinJ ? '<p class="fac-tarde">⚠️ ' + sinJ + ' ' + plural(sinJ, 'factura sin justificante', 'facturas sin justificante') + ' de pago.</p>' : '<p class="hint">✅ Todas tienen su justificante de pago.</p>') +
+        '<div class="list">' + filas + '</div>'
+        : '<p class="hint">Añade las facturas de compra que vais a presentar en esta ayuda, cada una con su justificante bancario de pago.</p>') +
+      (ids.length > fs.length ? '<p class="hint">' + (ids.length - fs.length) + ' ' + plural(ids.length - fs.length, 'factura ya no está', 'facturas ya no están') + ' en el fichero.</p>' : '') +
+      '<div class="actions"><button type="button" class="btn primary" data-act="sub-fac-nueva" data-sid="' + esc(x.id) + '">📷 Subir factura nueva</button>' + (fs.length ? '<button type="button" class="btn" data-act="sub-fac-desc" data-sid="' + esc(x.id) + '">⬇ Descargar facturas y justificantes</button>' : '') + '</div>' +
+      (libres.length ? fld('sub-fac-sel', 'O elige una factura que ya está guardada', '<select id="sub-fac-sel"><option value="">— Elige una factura de compra —</option>' + libres.map((f) => '<option value="' + esc(f.id) + '">' + esc([facNom(f), f.numero ? 'nº ' + f.numero : '', fmtCorta(f.fecha), eur(f.total), facJust(f).length ? '🏦' : 'sin justificante'].filter(Boolean).join(' · ')) + '</option>').join('') + '</select>') +
+        '<div class="actions"><button type="button" class="btn" data-act="sub-fac-add" data-sid="' + esc(x.id) + '">＋ Añadir a esta ayuda</button></div>' : '') +
+      '<p class="hint">Las facturas siguen anotadas una sola vez en Gastos variables: aquí solo se enlazan para pedir la ayuda, no se vuelven a sumar.</p>';
+  }
+  function subFacsPintar() {
+    const s = S.sheet, w = document.getElementById('sub-facs'); if (!s || s.type !== 'sub' || !w) return;
+    const x = S.sub.find((y) => y.id === s.id); if (x) w.innerHTML = subFacsHtml(x);
+  }
+  async function subFacAdd(sid, fid) {
+    const x = S.sub.find((y) => y.id === sid); if (!x || !fid) return;
+    const otra = subsDeFac(fid).find((y) => y.id !== sid);
+    if (otra) { toast('Esa factura ya está en «' + otra.nombre + '».'); return; }
+    await run(() => S.store.update(SUB, sid, { facturas: (x.facturas || []).filter((y) => y !== fid).concat([fid]) }), 'Factura añadida a la ayuda');
+    subFacsPintar();
+  }
+  async function subFacQuitar(sid, fid) {
+    const x = S.sub.find((y) => y.id === sid); if (!x) return;
+    await run(() => S.store.update(SUB, sid, { facturas: (x.facturas || []).filter((y) => y !== fid) }), 'Quitada de la ayuda (la factura sigue en Facturas y en Gastos)');
+    subFacsPintar();
+  }
+  /* Descarga cada factura y su justificante con un nombre ordenado, para adjuntarlos a la solicitud */
+  async function subFacDescargar(sid) {
+    const x = S.sub.find((y) => y.id === sid); if (!x) return;
+    const fs = (x.facturas || []).map((id) => S.fac.find((f) => f.id === id)).filter(Boolean).sort((a, b) => String(a.fecha || '').localeCompare(String(b.fecha || '')));
+    if (!fs.length) return;
+    const lim = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30);
+    const ext = (a) => a.tipo === 'application/pdf' ? '.pdf' : '.jpg';
+    const bajar = (u, n) => { const el = document.createElement('a'); el.href = u; el.download = n; document.body.appendChild(el); el.click(); el.remove(); };
+    toast('Descargando ' + fs.length + ' ' + plural(fs.length, 'factura', 'facturas') + '…');
+    let n = 0, fallos = 0;
+    for (let i = 0; i < fs.length; i++) {
+      const f = fs[i], pre = String(i + 1).padStart(2, '0') + '_' + [lim(facNom(f)), f.numero ? 'n' + lim(f.numero) : '', f.fecha || ''].filter(Boolean).join('_');
+      for (let k = 0; k < (f.archivos || []).length; k++) { try { const u = await facBajar(f, k); if (u) { bajar(u, pre + '_factura' + (f.archivos.length > 1 ? '-' + (k + 1) : '') + ext(f.archivos[k])); n++; await new Promise((r) => setTimeout(r, 500)); } } catch (e) { fallos++; } }
+      const J = facJust(f);
+      for (let k = 0; k < J.length; k++) { try { const u = await facBajarJust(f, k); if (u) { bajar(u, pre + '_justificante' + (J.length > 1 ? '-' + (k + 1) : '') + ext(J[k])); n++; await new Promise((r) => setTimeout(r, 500)); } } catch (e) { fallos++; } }
+    }
+    toast(n + ' ' + plural(n, 'archivo descargado', 'archivos descargados') + (fallos ? ' · ' + fallos + ' no se pudieron bajar' : ''));
   }
   async function guardarSub(form) {
     const id = form.dataset.id, old = id ? S.sub.find((y) => y.id === id) : null;
     if (!val('s-nombre')) return showErr('s-err', 'Indica el nombre de la subvención.');
     const imp = num('s-importe'), conc = num('s-conc');
     if ((imp != null && imp < 0) || (conc != null && conc < 0)) return showErr('s-err', 'Los importes no pueden ser negativos.');
-    const doc = { nombre: val('s-nombre'), tipo: val('s-tipo') || 'otras', organismo: val('s-org'), estado: val('s-estado') || 'pendiente', importe: imp, concedido: conc, fecha: val('s-fecha'), fechaCobro: val('s-cobro'), notas: val('s-notas'), ts: old ? (old.ts || Date.now()) : Date.now() };
-    const ok = await run(() => S.store.set(SUB, id || S.store.newId(), doc), id ? 'Cambios guardados' : 'Subvención añadida');
-    if (ok) closeSheet();
+    const doc = { nombre: val('s-nombre'), tipo: val('s-tipo') || 'otras', organismo: val('s-org'), estado: val('s-estado') || 'pendiente', importe: imp, concedido: conc, fecha: val('s-fecha'), fechaCobro: val('s-cobro'), notas: val('s-notas'), facturas: old ? (old.facturas || []) : [], ts: old ? (old.ts || Date.now()) : Date.now() };
+    const nid = id || S.store.newId();
+    const ok = await run(() => S.store.set(SUB, nid, doc), id ? 'Cambios guardados' : 'Subvención añadida' + (doc.tipo === 'isa' ? ': ahora añade sus facturas' : ''));
+    if (ok) { if (!id && doc.tipo === 'isa') openSheet({ type: 'sub', id: nid }); else closeSheet(); }
   }
 
   function sheetGas(s) {
@@ -4265,11 +4329,10 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     }
     return out;
   }
-  async function facBajar(f, i) {
-    const a = (f.archivos || [])[i]; if (!a) return null;
+  async function facTrozosUrl(pre, a) {
     let b64 = '';
     for (let j = 0; j < a.partes; j++) {
-      const id = f.id + '_' + i + '_' + j;
+      const id = pre + j;
       const d = S.fbDb ? (await S.fbDb.collection(FACA).doc(id).get()).data() : facMem.arch[id];
       b64 += (d && d.d) || '';
     }
@@ -4277,11 +4340,54 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     for (let k = 0; k < bin.length; k++) u[k] = bin.charCodeAt(k);
     return URL.createObjectURL(new Blob([u], { type: a.tipo }));
   }
+  async function facBorrarTrozos(pre, n) { for (let j = 0; j < n; j++) { const id = pre + j; if (S.fbDb) await S.fbDb.collection(FACA).doc(id).delete(); else delete facMem.arch[id]; } }
+  async function facBajar(f, i) { const a = (f.archivos || [])[i]; return a ? facTrozosUrl(f.id + '_' + i + '_', a) : null; }
   async function facBorrarArch(f) {
-    for (let i = 0; i < (f.archivos || []).length; i++) for (let j = 0; j < f.archivos[i].partes; j++) {
-      const id = f.id + '_' + i + '_' + j;
-      if (S.fbDb) await S.fbDb.collection(FACA).doc(id).delete(); else delete facMem.arch[id];
+    for (let i = 0; i < (f.archivos || []).length; i++) await facBorrarTrozos(f.id + '_' + i + '_', f.archivos[i].partes);
+    for (const j of facJust(f)) await facBorrarTrozos(f.id + '_j' + j.k + '_', j.partes);
+  }
+  /* Justificantes bancarios de pago (facturas recibidas): se guardan como los archivos de la factura, en «facturasArch» */
+  const facJust = (f) => (f && f.justif) || [];
+  async function facBajarJust(f, i) { const a = facJust(f)[i]; return a ? facTrozosUrl(f.id + '_j' + a.k + '_', a) : null; }
+  async function facSubirJust(fid, lista, desde) {
+    const out = [];
+    for (let i = 0; i < lista.length; i++) {
+      const a = lista[i], k = desde + i, n = Math.ceil(a.b64.length / FAC_TROZO);
+      for (let j = 0; j < n; j++) { const id = fid + '_j' + k + '_' + j, d = { fid, d: a.b64.slice(j * FAC_TROZO, (j + 1) * FAC_TROZO) }; if (S.fbDb) await S.fbDb.collection(FACA).doc(id).set(d); else facMem.arch[id] = d; }
+      out.push({ tipo: a.tipo, nombre: a.nombre, partes: n, k, fecha: hoy() });
     }
+    return out;
+  }
+  const facJustSig = (f) => facJust(f).reduce((m, j) => Math.max(m, (Number(j.k) || 0) + 1), 0);
+  /* Añadir justificantes a una factura ya guardada: si estaba sin pagar, pasa a «Pagadas» */
+  async function facAnadirJust(fid, files) {
+    const f = S.fac.find((x) => x.id === fid); if (!f) return;
+    if (S.fbDb && !navigator.onLine) { toast('Necesitas conexión para guardar el justificante.'); return; }
+    const lista = [];
+    for (const fl of Array.from(files || [])) { try { lista.push(await facPreparar(fl)); } catch (e) { toast(e.message || 'No se pudo leer el archivo.'); } }
+    if (!lista.length) return;
+    toast('Guardando el justificante…');
+    try {
+      const nuevos = await facSubirJust(fid, lista, facJustSig(f));
+      const d = { justif: facJust(f).concat(nuevos) };
+      if (!f.pagada) { d.pagada = true; d.fechaPago = hoy(); }
+      await facActualizar(fid, d);
+      toast('🏦 Justificante guardado' + (!f.pagada ? ' · la factura pasa a «Pagadas»' : ''));
+    } catch (e) { toast(e && e.code === 'permission-denied' ? 'Firebase no deja guardar el justificante (permisos).' : 'No se pudo guardar el justificante. Revisa la conexión.'); return; }
+    facTrasCambio();
+  }
+  async function facQuitarJust(fid, i) {
+    const f = S.fac.find((x) => x.id === fid), a = facJust(f)[i]; if (!f || !a) return;
+    try { await facBorrarTrozos(fid + '_j' + a.k + '_', a.partes); await facActualizar(fid, { justif: facJust(f).filter((x, n) => n !== i) }); toast('Justificante quitado'); }
+    catch (e) { toast('No se pudo quitar. Revisa la conexión.'); return; }
+    facTrasCambio();
+  }
+  /* Vuelve a pintar lo que esté abierto después de cambiar una factura */
+  function facTrasCambio() {
+    const s = S.sheet;
+    if (s && s.type === 'facver') { s.urlsJ = null; drawSheet(false); }
+    else if (s && s.type === 'sub') subFacsPintar();
+    if (secOf(S.view) === 'finanzas') render();
   }
   /* Fotos: se reducen a JPEG para que ocupen poco. PDF: tal cual (hasta 6 MB). */
   const leerDataUrl = (file) => new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = ko; r.readAsDataURL(file); });
@@ -4459,7 +4565,12 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
           '<p class="hint">Se guarda en Facturas › Emitidas › <b>Sin cobrar</b>. Cuando os paguen, dale a «✓ Cobrada».</p>'
         : '<label class="chk"><input type="checkbox" id="fh-alm"' + (D.almacen ? ' checked' : '') + '>Sumar al Almacén lo que llega</label>' +
           '<label class="chk"><input type="checkbox" id="fh-gas"' + (D.gasto ? ' checked' : '') + '>Anotar en Gastos</label>' +
-          '<p class="hint">Se guarda en Facturas › Recibidas › <b>Sin pagar</b>. Cuando la paguéis, dale a «✓ Pagada». Si a los ' + FAC_DIAS_AVISO + ' días sigue sin pagar, la app os lo recuerda.</p>') +
+          '<h3>🏦 Justificante de pago <small class="muted">(opcional)</small></h3>' +
+          ((s.justif || []).length ? '<div class="fac-prev">' + s.justif.map((a, i) => '<div class="fac-th">' + (a.prev ? '<img src="' + a.prev + '" alt="Justificante ' + (i + 1) + '">' : '<span>📄 ' + esc(a.nombre) + '</span>') + '<button type="button" class="x" data-act="fac-quitar-just" data-i="' + i + '" aria-label="Quitar">×</button></div>').join('') + '</div>' : '') +
+          '<div class="actions"><label class="btn fac-file">📎 ' + ((s.justif || []).length ? 'Añadir otro justificante' : 'Adjuntar justificante del banco') + '<input type="file" id="fac-just" accept="image/*,application/pdf" multiple hidden></label></div>' +
+          ((s.justif || []).length ? '<p class="hint">Con justificante, la factura se guarda directamente en Facturas › Recibidas › <b>Pagadas</b>.</p>'
+            : '<p class="hint">Se guarda en Facturas › Recibidas › <b>Sin pagar</b>. Cuando la paguéis, adjunta el justificante o dale a «✓ Pagada». Si a los ' + FAC_DIAS_AVISO + ' días sigue sin pagar, la app os lo recuerda.</p>') +
+          (s.subId ? '<p class="hint">📑 Quedará incluida en la subvención <b>' + esc((S.sub.find((y) => y.id === s.subId) || {}).nombre || '') + '</b>. En Gastos se anota una sola vez.</p>' : '')) +
       '<p class="err" id="fh-err" hidden></p><button class="btn primary" type="submit">Guardar factura</button></form>';
   }
   async function guardarFac() {
@@ -4533,18 +4644,24 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     try {
       const meta = { tipo: emit ? 'emitida' : 'recibida', nif: D.nif, numero: D.numero, fecha: D.fecha, base: D.base, iva: D.iva, total: D.total, lineas, archivos, movs, gastoIds, por: (S.user && S.user.email) || '', ts: Date.now() };
       if (emit) Object.assign(meta, { cliente: D.proveedor, cobrada: false, fechaCobro: null, anotarIng: !!D.anotarIng, ingresoId: null, pedidoId });
-      else Object.assign(meta, { proveedor: D.proveedor, pagada: false, fechaPago: null });
+      else {
+        const just = (s.justif || []).length ? await facSubirJust(fid, s.justif, 0) : [];
+        Object.assign(meta, { proveedor: D.proveedor, pagada: just.length > 0, fechaPago: just.length ? hoy() : null, justif: just });
+      }
       await facPonerMeta(fid, meta);
     } catch (e) { toast('Se anotó en Almacén y Gastos, pero no se pudo guardar la ficha de la factura.'); }
+    const subId = !emit && s.subId, sb = subId && S.sub.find((y) => y.id === subId);
+    if (sb) await S.store.update(SUB, sb.id, { facturas: (sb.facturas || []).filter((y) => y !== fid).concat([fid]) });
     closeSheet();
+    if (sb) { toast('Factura guardada e incluida en «' + sb.nombre + '»'); S.finTab = 'subvenciones'; if (secOf(S.view) === 'finanzas') render(); openSheet({ type: 'sub', id: sb.id }); return; }
     toast('Factura guardada' + (movs.length ? ' · ' + movs.length + ' al almacén' : '') + (gastoIds.length ? ' · ' + gastoIds.length + ' ' + plural(gastoIds.length, 'gasto', 'gastos') : '') + (pedidoId ? ' · pedido nº ' + pedNum + ' por cobrar' : ''));
-    S.finTab = 'facturas'; S.facTipo = emit ? 'emitida' : 'recibida'; S.facCarp = 'pend'; if (pedidoId) S.filtroPed = 'porcobrar'; if (secOf(S.view) === 'finanzas') render();
+    S.finTab = 'facturas'; S.facTipo = emit ? 'emitida' : 'recibida'; S.facCarp = !emit && (s.justif || []).length ? 'hecha' : 'pend'; if (pedidoId) S.filtroPed = 'porcobrar'; if (secOf(S.view) === 'finanzas') render();
     if (!emit) { try { if (window.Notification && Notification.permission === 'default') Notification.requestPermission(); } catch (e) { /* sin notificaciones */ } }
   }
   function facFila(f) {
     const emit = facEmit(f), hecha = facHecha(f), d = facDias(f), tarde = !emit && !hecha && d >= FAC_DIAS_AVISO;
     const estado = hecha ? (emit ? 'Cobrada' : 'Pagada') + ((emit ? f.fechaCobro : f.fechaPago) ? ' el ' + fmtCorta(emit ? f.fechaCobro : f.fechaPago) : '') : (tarde ? '⚠️ Sin pagar desde hace ' + d + ' días' : d > 0 ? 'Entró hace ' + d + ' ' + plural(d, 'día', 'días') : 'Entró hoy');
-    return '<div class="fac-row' + (tarde ? ' tarde' : '') + '"><button class="row" data-act="fac-ver" data-id="' + esc(f.id) + '"><span class="row-main"><b>' + esc(facNom(f)) + '</b><span class="muted">' + esc([fmtCorta(f.fecha), f.numero ? 'nº ' + f.numero : '', (f.archivos || []).length ? '📎' : ''].filter(Boolean).join(' · ')) + '</span>' +
+    return '<div class="fac-row' + (tarde ? ' tarde' : '') + '"><button class="row" data-act="fac-ver" data-id="' + esc(f.id) + '"><span class="row-main"><b>' + esc(facNom(f)) + '</b><span class="muted">' + esc([fmtCorta(f.fecha), f.numero ? 'nº ' + f.numero : '', (f.archivos || []).length ? '📎' : '', facJust(f).length ? '🏦 justificante' : (!emit && hecha ? 'sin justificante' : ''), subsDeFac(f.id).length ? '📑 subvención' : ''].filter(Boolean).join(' · ')) + '</span>' +
       '<span class="' + (tarde ? 'fac-tarde' : 'note') + '">' + esc(estado) + '</span></span><span class="money">' + eur(f.total) + '</span></button>' +
       (hecha ? '' : '<button class="btn fac-tick" data-act="fac-pagar" data-id="' + esc(f.id) + '" data-v="1">✓ ' + (emit ? 'Cobrada' : 'Pagada') + '</button>') + '</div>';
   }
@@ -4651,7 +4768,27 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
         (gas.length ? gas.map((g) => '<li>💶 Gasto: ' + esc(g.categoria) + ' · ' + eur(g.importe) + '</li>').join('') : (f.gastoIds || []).length ? '<li>💶 Gastos anotados (ya no están en la lista)</li>' : '') || '<li>Nada: solo se guardó en el fichero.</li>') + '</ul>') +
       ((f.archivos || []).length ? '<h3>Archivo</h3>' + (s.urls ? '<div class="fac-ver">' + s.urls.map((u, i) => u ? (f.archivos[i].tipo === 'application/pdf' ? '<a class="btn" href="' + u + '" target="_blank" rel="noopener" download="' + esc(f.archivos[i].nombre) + '">📄 Abrir ' + esc(f.archivos[i].nombre) + '</a>' : '<a href="' + u + '" target="_blank" rel="noopener" download="' + esc(f.archivos[i].nombre) + '"><img src="' + u + '" alt="Hoja ' + (i + 1) + ' de la factura"></a>') : '<p class="err">No se pudo abrir la hoja ' + (i + 1) + '.</p>').join('') + '</div>'
         : '<div class="actions"><button class="btn primary" data-act="fac-abrir" data-id="' + esc(f.id) + '"' + (s.cargando ? ' disabled' : '') + '>' + (s.cargando ? 'Abriendo…' : '📄 Ver la factura') + '</button></div>') : '') +
+      (emit ? '' : facJustHtml(f, s)) +
+      (subsDeFac(f.id).length ? '<p class="hint">📑 Incluida para justificar: <b>' + subsDeFac(f.id).map((x) => esc(x.nombre)).join(', ') + '</b> (Finanzas › Subvenciones). En Gastos cuenta una sola vez.</p>' : '') +
+      (s.volver ? '<div class="actions"><button class="btn" data-act="sub-volver" data-id="' + esc(s.volver) + '">← Volver a la subvención</button></div>' : '') +
       '<div id="del-zone"><button class="btn plain" data-act="fac-del" data-id="' + esc(f.id) + '">Eliminar factura</button></div>';
+  }
+  function facJustHtml(f, s) {
+    const J = facJust(f);
+    return '<h3>🏦 Justificante de pago</h3>' +
+      (J.length ? (s.urlsJ ? '<div class="fac-ver">' + s.urlsJ.map((u, i) => u ? (J[i].tipo === 'application/pdf' ? '<a class="btn" href="' + u + '" target="_blank" rel="noopener" download="' + esc(J[i].nombre) + '">📄 Abrir ' + esc(J[i].nombre) + '</a>' : '<a href="' + u + '" target="_blank" rel="noopener" download="' + esc(J[i].nombre) + '"><img src="' + u + '" alt="Justificante ' + (i + 1) + '"></a>') : '<p class="err">No se pudo abrir el justificante ' + (i + 1) + '.</p>').join('') + '</div>' : '') +
+        '<div class="list">' + J.map((j, i) => '<div class="row"><span class="row-main"><b>' + esc(j.nombre) + '</b><span class="muted">Añadido el ' + esc(fmtCorta(j.fecha)) + '</span></span><button type="button" class="btn plain" data-act="fac-just-del" data-id="' + esc(f.id) + '" data-i="' + i + '">Quitar</button></div>').join('') + '</div>' +
+        (s.urlsJ ? '' : '<div class="actions"><button class="btn" data-act="fac-abrir-just" data-id="' + esc(f.id) + '"' + (s.cargandoJ ? ' disabled' : '') + '>' + (s.cargandoJ ? 'Abriendo…' : '🏦 Ver el justificante') + '</button></div>')
+        : '<p class="hint">Adjunta el justificante del banco (foto o PDF de la transferencia o del cargo). Al añadirlo, la factura pasa a «Pagadas».</p>') +
+      '<div class="actions"><label class="btn fac-file">📎 ' + (J.length ? 'Añadir otro justificante' : 'Adjuntar justificante') + '<input type="file" class="fac-just-add" data-id="' + esc(f.id) + '" accept="image/*,application/pdf" multiple hidden></label></div>';
+  }
+  async function facAbrirJust(id) {
+    const s = S.sheet, f = S.fac.find((x) => x.id === id); if (!s || !f) return;
+    s.cargandoJ = true; drawSheet(false);
+    const urls = [];
+    for (let i = 0; i < facJust(f).length; i++) { try { urls.push(await facBajarJust(f, i)); } catch (e) { urls.push(null); } }
+    if (S.sheet !== s) return;
+    s.cargandoJ = false; s.urlsJ = urls; drawSheet(false);
   }
   async function facAbrir(id) {
     const s = S.sheet, f = S.fac.find((x) => x.id === id); if (!s || !f) return;
@@ -4670,6 +4807,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
       const p = f.pedidoId && S.ped.find((y) => y.id === f.pedidoId);
       if (p) { if (p.descontado) for (const l of p.lineasDesc || []) await ajustarTarros(l.fid, l.v, l.n); for (const i of p.ingIds || []) if (S.ing.some((y) => y.id === i)) await S.store.del(ING, i); await S.store.del(PED, p.id); }
     }
+    for (const x of subsDeFac(id)) await S.store.update(SUB, x.id, { facturas: (x.facturas || []).filter((y) => y !== id) });
     try { await facBorrarArch(f); await facBorrarMeta(id); closeSheet(); toast(deshacer ? 'Factura eliminada y anotaciones deshechas' : 'Factura eliminada'); if (!S.fbDb) render(); }
     catch (e) { toast('No se pudo eliminar. Revisa la conexión.'); }
   }
@@ -4701,6 +4839,15 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
     else if (a === 'fac-quitar') { const D = facLeerForm(); D.lineas.splice(Number(d.i), 1); drawSheet(false); }
     else if (a === 'fac-ver') openSheet({ type: 'facver', id: d.id });
     else if (a === 'fac-abrir') facAbrir(d.id);
+    else if (a === 'fac-abrir-just') facAbrirJust(d.id);
+    else if (a === 'fac-just-del') { if (!d.ok) { t.dataset.ok = '1'; t.textContent = 'Pulsa otra vez para quitarlo'; t.classList.add('danger'); return; } facQuitarJust(d.id, Number(d.i)); }
+    else if (a === 'fac-quitar-just') { const s0 = S.sheet; if (s0 && s0.type === 'fac') { facLeerForm(); s0.justif.splice(Number(d.i), 1); drawSheet(false); } }
+    else if (a === 'sub-fac-ver') openSheet({ type: 'facver', id: d.id, volver: d.sid });
+    else if (a === 'sub-volver') openSheet({ type: 'sub', id: d.id });
+    else if (a === 'sub-fac-add') { const sel = document.getElementById('sub-fac-sel'); if (!sel || !sel.value) { toast('Elige primero una factura de la lista.'); return; } subFacAdd(d.sid, sel.value); }
+    else if (a === 'sub-fac-quitar') subFacQuitar(d.sid, d.id);
+    else if (a === 'sub-fac-desc') subFacDescargar(d.sid);
+    else if (a === 'sub-fac-nueva') { const sb = S.sub.find((y) => y.id === d.sid); if (sb) { facEscuchar(); openSheet({ type: 'fac', paso: 'subir', archivos: [], tipo: 'recibida', subId: sb.id }); } }
     else if (a === 'fac-del') { const z = document.getElementById('del-zone'); if (z) z.innerHTML = '<p class="hint" style="margin-bottom:10px">¿Eliminar esta factura? Puedes deshacer también lo que anotó (lo sumado al almacén, sus gastos o su ingreso) o quitarla solo del fichero.</p><div class="actions"><button class="btn danger" data-act="fac-del-ok" data-id="' + esc(d.id) + '" data-des="1">Eliminar y deshacer</button><button class="btn" data-act="fac-del-ok" data-id="' + esc(d.id) + '">Solo del fichero</button><button class="btn" data-act="cancel-del">Cancelar</button></div>'; }
     else if (a === 'fac-del-ok') facBorrar(d.id, !!d.des);
     else if (a === 'ia-saber') openSheet({ type: 'iasaber' });
@@ -4865,6 +5012,9 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEv
   document.addEventListener('change', (e) => {
     const t = e.target;
     if (t.id === 'fac-file' || t.id === 'fac-foto') { facAnadirArchivos(t.files); t.value = ''; return; }
+    if (t.id === 'fac-just') { const s0 = S.sheet, fl = Array.from(t.files || []); t.value = ''; if (s0 && s0.type === 'fac') { facLeerForm(); s0.justif = s0.justif || []; (async () => { for (const f of fl) { try { s0.justif.push(await facPreparar(f)); } catch (er) { toast(er.message || 'No se pudo leer el archivo.'); } } if (S.sheet === s0) drawSheet(false); })(); } return; }
+    if (t.classList && t.classList.contains('fac-just-add')) { const fl = Array.from(t.files || []); t.value = ''; facAnadirJust(t.dataset.id, fl); return; }
+    if (t.id === 's-tipo') { const w = document.getElementById('sub-facs') || document.getElementById('sub-facs-nueva'); if (w) w.hidden = t.value !== 'isa'; }
     if (t.id === 'inf-tipo' || t.id === 'inf-per') { const s = S.sheet; if (s && s.type === 'informe') { if (t.id === 'inf-tipo') { s.tipo = t.value; s.per = ''; } else s.per = t.value; drawSheet(false); } return; }
     if (t.id === 'iag-fac') { const fs = Array.from(t.files || []); t.value = ''; if (fs.length) iagFactura(fs); return; }
     if (t.classList && t.classList.contains('fl-alm')) { const i = t.dataset.i, D = facLeerForm(); if (D) { drawSheet(false); } return; }
